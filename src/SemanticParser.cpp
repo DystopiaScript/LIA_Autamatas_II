@@ -183,6 +183,8 @@ int operadorACodigo(const std::string& op) {
     if (op == "goto") return OP_NUM_GOTO;
     if (op == "input") return OP_NUM_INPUT;
     if (op == "output") return OP_NUM_OUTPUT;
+    if (op == "gotobreak") return OP_NUM_GOTOBREAK;
+    if (op == "gotoverdadero") return OP_NUM_GOTOVERDAD;
     return -1;
 }
 
@@ -209,6 +211,8 @@ std::string codigoAOperador(int cod) {
         case OP_NUM_GOTO: return "goto";
         case OP_NUM_INPUT: return "input";
         case OP_NUM_OUTPUT: return "output";
+        case OP_NUM_GOTOBREAK: return "gotobreak";
+        case OP_NUM_GOTOVERDAD: return "gotoverdadero";
         default: return std::to_string(cod);
     }
 }
@@ -1119,7 +1123,21 @@ void liberarTemporalAvail(
         operando[0] == '$' &&
         operando[1] == 'T') {
         const int n = std::stoi(operando.substr(2));
-        estado.temporalesDisponibles.push(BASE_TEMPORALES + n);
+        const int cod = BASE_TEMPORALES + n;
+
+        // Evitar duplicados en la pila de disponibles
+        std::stack<int> copia = estado.temporalesDisponibles;
+        bool yaExiste = false;
+        while (!copia.empty()) {
+            if (copia.top() == cod) {
+                yaExiste = true;
+                break;
+            }
+            copia.pop();
+        }
+        if (!yaExiste) {
+            estado.temporalesDisponibles.push(cod);
+        }
     }
 }
 
@@ -1352,6 +1370,21 @@ void finalizarIf(EstadoSemantico& estado) {
         );
     }
 
+    std::vector<int> breaksPendientes;
+    while (!estado.PSaltos.empty() &&
+           estado.PSaltos.top() > 0 &&
+           estado.PSaltos.top() <= static_cast<int>(estado.cuadruplos.size()) &&
+           estado.cuadruplos.at(estado.PSaltos.top() - 1).coper == "gotobreak") {
+        breaksPendientes.push_back(estado.PSaltos.top());
+        estado.PSaltos.pop();
+    }
+
+    if (estado.PSaltos.empty()) {
+        throw std::logic_error(
+            "[SALTOS] No existe un salto pendiente al finalizar IF"
+        );
+    }
+
     const int salto = estado.PSaltos.top();
     estado.PSaltos.pop();
     completarSalto(estado, salto, estado.CONT);
@@ -1360,6 +1393,10 @@ void finalizarIf(EstadoSemantico& estado) {
         "IF: salto " + std::to_string(salto) +
         " -> " + std::to_string(estado.CONT)
     );
+
+    for (auto it = breaksPendientes.rbegin(); it != breaksPendientes.rend(); ++it) {
+        estado.PSaltos.push(*it);
+    }
 }
 
 void iniciarWhile(EstadoSemantico& estado){
@@ -1390,44 +1427,46 @@ void iniciarWhile(EstadoSemantico& estado){
 }
 
 void finalizarWhile(EstadoSemantico& estado){
-    int indice = estado.PSaltos.top();
-    int aux = -1;
-
-    if (estado.cuadruplos.at(indice-1).coper == "gotobreak")
-    {
-        aux = indice;
+    std::vector<int> breaksPendientes;
+    while (!estado.PSaltos.empty() &&
+           estado.PSaltos.top() > 0 &&
+           estado.PSaltos.top() <= static_cast<int>(estado.cuadruplos.size()) &&
+           estado.cuadruplos.at(estado.PSaltos.top() - 1).coper == "gotobreak") {
+        breaksPendientes.push_back(estado.PSaltos.top());
         estado.PSaltos.pop();
-        indice = estado.PSaltos.top();
     }
-    
 
-    const int salto = generarSalto(estado, "goto", "_");
-
-    completarSalto(estado, salto, indice);
-
+    if (estado.PSaltos.empty()) {
+        throw std::logic_error("[SALTOS] Falta el gotofalso del WHILE");
+    }
+    const int saltoFalso = estado.PSaltos.top();
     estado.PSaltos.pop();
 
-    completarSalto(estado, indice, estado.CONT);
-
+    if (estado.PSaltos.empty()) {
+        throw std::logic_error("[SALTOS] Falta el inicio de condicion del WHILE");
+    }
+    const int inicioCondicion = estado.PSaltos.top();
     estado.PSaltos.pop();
 
-    if (aux != -1)
-    {
-        estado.PSaltos.push(aux);
+    const int saltoRetorno = generarSalto(estado, "goto", "_");
+    estado.PSaltos.pop(); // Quitar saltoRetorno de PSaltos
+    completarSalto(estado, saltoRetorno, inicioCondicion);
+
+    completarSalto(estado, saltoFalso, estado.CONT);
+
+    for (auto it = breaksPendientes.rbegin(); it != breaksPendientes.rend(); ++it) {
+        estado.PSaltos.push(*it);
     }
-    
 
     GeneracionCodigo::registrarEstadoPilas(
         estado,
-        "WHILE: salto " + std::to_string(salto) +
-        " -> " + std::to_string(estado.CONT)
+        "WHILE: salto " + std::to_string(saltoRetorno) +
+        " -> " + std::to_string(inicioCondicion)
     );
-
 }
 
 void iniciarDoWhile(EstadoSemantico& estado){
     int indice = estado.CONT;
-
     estado.PSaltos.push(indice);
 
     GeneracionCodigo::registrarEstadoPilas(
@@ -1454,32 +1493,36 @@ void finalizarDoWhile(EstadoSemantico& estado){
     const int condCod = estado.PilaO.top();
     estado.PilaO.pop();
     const std::string condicion = numeroAOperandoRaw(condCod, estado);
-    const int salto = generarSalto(estado, "gotoverdadero", condicion);
-    estado.PSaltos.pop();
-    GeneracionCodigo::liberarTemporalAvail(estado, condicion);
 
-    int indice = estado.PSaltos.top();
-    int aux = -1;
-    if (estado.cuadruplos.at(indice-1).coper == "gotobreak")
-    {
-        aux = indice;
+    std::vector<int> breaksPendientes;
+    while (!estado.PSaltos.empty() &&
+           estado.PSaltos.top() > 0 &&
+           estado.PSaltos.top() <= static_cast<int>(estado.cuadruplos.size()) &&
+           estado.cuadruplos.at(estado.PSaltos.top() - 1).coper == "gotobreak") {
+        breaksPendientes.push_back(estado.PSaltos.top());
         estado.PSaltos.pop();
-        indice = estado.PSaltos.top();
     }
-    estado.PSaltos.pop();
-    completarSalto(estado, salto,indice);
 
-    if (aux != -1)
-    {
-        estado.PSaltos.push(aux);
+    if (estado.PSaltos.empty()) {
+        throw std::logic_error("[SALTOS] Falta el inicio de DO-WHILE");
     }
-    
+    const int inicioCuerpo = estado.PSaltos.top();
+    estado.PSaltos.pop();
+
+    const int salto = generarSalto(estado, "gotoverdadero", condicion);
+    estado.PSaltos.pop(); // Quitar de PSaltos
+    GeneracionCodigo::liberarTemporalAvail(estado, condicion);
+    completarSalto(estado, salto, inicioCuerpo);
+
+    for (auto it = breaksPendientes.rbegin(); it != breaksPendientes.rend(); ++it) {
+        estado.PSaltos.push(*it);
+    }
+
     GeneracionCodigo::registrarEstadoPilas(
         estado,
         "Do-While: gotoverdadero " + condicion +
-        "->" + std::to_string(salto)
+        " -> " + std::to_string(inicioCuerpo)
     );
-
 }
 
 void iniciarLoop(EstadoSemantico& estado){
@@ -1492,33 +1535,32 @@ void iniciarLoop(EstadoSemantico& estado){
 }
 
 void finalizarLoop(EstadoSemantico& estado){
-    int indice = estado.PSaltos.top();
-    int aux = -1;
-    if (estado.cuadruplos.at(indice-1).coper == "gotobreak")
-    {
-        aux = indice;
+    std::vector<int> breaksPendientes;
+    while (!estado.PSaltos.empty() &&
+           estado.PSaltos.top() > 0 &&
+           estado.PSaltos.top() <= static_cast<int>(estado.cuadruplos.size()) &&
+           estado.cuadruplos.at(estado.PSaltos.top() - 1).coper == "gotobreak") {
+        breaksPendientes.push_back(estado.PSaltos.top());
         estado.PSaltos.pop();
-        indice = estado.PSaltos.top();
     }
-     const int salto = generarSalto(
-        estado,
-        "goto",
-        "_"
-    );
-    
-    estado.PSaltos.pop();
+
+    if (estado.PSaltos.empty()) {
+        throw std::logic_error("[SALTOS] Falta el inicio de LOOP");
+    }
+    const int inicioLoop = estado.PSaltos.top();
     estado.PSaltos.pop();
 
-    completarSalto(estado,salto,indice);
+    const int salto = generarSalto(estado, "goto", "_");
+    estado.PSaltos.pop(); // Quitar de PSaltos
+    completarSalto(estado, salto, inicioLoop);
 
-    if (aux != -1)
-    {
-        estado.PSaltos.push(aux);
+    for (auto it = breaksPendientes.rbegin(); it != breaksPendientes.rend(); ++it) {
+        estado.PSaltos.push(*it);
     }
-    
+
     GeneracionCodigo::registrarEstadoPilas(
         estado,
-        "Loop: goto -> " + std::to_string(indice) 
+        "Loop: goto -> " + std::to_string(inicioLoop) 
     );
 }
 
@@ -1536,33 +1578,20 @@ int colocarBreak(EstadoSemantico& estado){
 }
 
 void completarBreak(EstadoSemantico& estado){
-    if (estado.PSaltos.empty())
-    {
-        return;
+    while (!estado.PSaltos.empty()) {
+        const int indice = estado.PSaltos.top();
+        if (indice > 0 && indice <= static_cast<int>(estado.cuadruplos.size()) &&
+            estado.cuadruplos.at(indice - 1).coper == "gotobreak") {
+            completarSalto(estado, indice, estado.CONT);
+            estado.PSaltos.pop();
+            GeneracionCodigo::registrarEstadoPilas(
+                estado,
+                "Break: gotobreak -> " + std::to_string(estado.CONT) 
+            );
+        } else {
+            break;
+        }
     }
-
-    //const int aux = estado.PSaltos.top();
-    //estado.PSaltos.pop();
-    
-
-    const int indice = estado.PSaltos.top();
-    
-
-    if (estado.cuadruplos.at(indice-1).coper == "gotobreak")
-    {
-        completarSalto(estado, indice, estado.CONT);
-        estado.PSaltos.pop();
-        //estado.PSaltos.push(aux);
-    }else{
-        //estado.PSaltos.push(aux);
-    }
-
-    GeneracionCodigo::registrarEstadoPilas(
-        estado,
-        "Break: gotobreak -> " + std::to_string(estado.CONT) 
-    );
-    
-
 }
 
 
@@ -1689,19 +1718,32 @@ void ejecutarCuadruplos(EstadoSemantico& estado) {
 
         if (opNum == OP_NUM_ASIG || c.coper == "=") {
             auto [conocido, val] = resolverValorPorCodigo(c.op1Num, c.op1);
-            std::string destino;
-            if (c.resNum >= 0 && c.resNum < BASE_TEMPORALES && ramAId.count(c.resNum)) {
-                destino = ramAId[c.resNum];
+            if ((c.resNum > BASE_TEMPORALES && c.resNum < BASE_CONSTANTES) ||
+                (!c.res.empty() && c.res[0] == '$' && c.res.size() > 1 && c.res[1] == 'T')) {
+                std::string tempKey = !c.resRaw.empty() ? c.resRaw : c.res;
+                if (c.resNum > BASE_TEMPORALES && c.resNum < BASE_CONSTANTES) {
+                    tempKey = "$T" + std::to_string(c.resNum - BASE_TEMPORALES);
+                }
+                if (conocido) {
+                    memoriaTemporales[tempKey] = val;
+                } else {
+                    memoriaTemporales.erase(tempKey);
+                }
             } else {
-                destino = !c.resRaw.empty() ? c.resRaw : c.res;
-            }
+                std::string destino;
+                if (c.resNum >= 0 && c.resNum < BASE_TEMPORALES && ramAId.count(c.resNum)) {
+                    destino = ramAId[c.resNum];
+                } else {
+                    destino = !c.resRaw.empty() ? c.resRaw : c.res;
+                }
 
-            if (conocido) {
-                memoriaVariables[destino] = val;
-                variablesConocidas[destino] = true;
-            } else {
-                memoriaVariables.erase(destino);
-                variablesConocidas[destino] = false;
+                if (conocido) {
+                    memoriaVariables[destino] = val;
+                    variablesConocidas[destino] = true;
+                } else {
+                    memoriaVariables.erase(destino);
+                    variablesConocidas[destino] = false;
+                }
             }
             pc++;
         }
@@ -1720,7 +1762,8 @@ void ejecutarCuadruplos(EstadoSemantico& estado) {
                 pc++;
             }
         }
-        else if (opNum == OP_NUM_GOTO || c.coper == "goto") {
+        else if (opNum == OP_NUM_GOTO || opNum == OP_NUM_GOTOBREAK || 
+                 c.coper == "goto" || c.coper == "gotobreak") {
             int destino = pc + 1;
             if (c.resNum > 0) {
                 destino = c.resNum;
@@ -1728,6 +1771,21 @@ void ejecutarCuadruplos(EstadoSemantico& estado) {
                 try { destino = std::stoi(c.res); } catch (...) { destino = pc + 1; }
             }
             pc = destino;
+        }
+        else if (opNum == OP_NUM_GOTOVERDAD || c.coper == "gotoverdadero") {
+            auto [conocido, cond] = resolverValorPorCodigo(c.op1Num, c.op1);
+            int destino = pc + 1;
+            if (c.resNum > 0) {
+                destino = c.resNum;
+            } else {
+                try { destino = std::stoi(c.res); } catch (...) { destino = pc + 1; }
+            }
+
+            if (conocido && (cond == "true" || cond == "1")) {
+                pc = destino;
+            } else {
+                pc++;
+            }
         }
         else if (opNum == OP_NUM_INPUT || c.coper == "input") {
             std::string destino;
@@ -1769,6 +1827,18 @@ void ejecutarCuadruplos(EstadoSemantico& estado) {
             // Operación binaria
             auto [c1, v1] = resolverValorPorCodigo(c.op1Num, c.op1);
             auto [c2, v2] = resolverValorPorCodigo(c.op2Num, c.op2);
+            std::string destinoVar;
+            if (c.resNum >= 0 && c.resNum < BASE_TEMPORALES && ramAId.count(c.resNum)) {
+                destinoVar = ramAId[c.resNum];
+            } else if (ramAId.count(c.resNum)) {
+                destinoVar = ramAId[c.resNum];
+            } else {
+                auto itSim = estado.tablaSimbolos.find(!c.resRaw.empty() ? c.resRaw : c.res);
+                if (itSim != estado.tablaSimbolos.end()) {
+                    destinoVar = itSim->first;
+                }
+            }
+
             std::string temporal = !c.resRaw.empty() ? c.resRaw : c.res;
             if (c.resNum > BASE_TEMPORALES && c.resNum < BASE_CONSTANTES) {
                 temporal = "$T" + std::to_string(c.resNum - BASE_TEMPORALES);
@@ -1776,12 +1846,27 @@ void ejecutarCuadruplos(EstadoSemantico& estado) {
             if (c1 && c2) {
                 std::string resVal = calcularValor(c.coper, v1, v2);
                 if (!resVal.empty()) {
-                    memoriaTemporales[temporal] = resVal;
+                    if (!destinoVar.empty()) {
+                        memoriaVariables[destinoVar] = resVal;
+                        variablesConocidas[destinoVar] = true;
+                    } else {
+                        memoriaTemporales[temporal] = resVal;
+                    }
+                } else {
+                    if (!destinoVar.empty()) {
+                        memoriaVariables.erase(destinoVar);
+                        variablesConocidas[destinoVar] = false;
+                    } else {
+                        memoriaTemporales.erase(temporal);
+                    }
+                }
+            } else {
+                if (!destinoVar.empty()) {
+                    memoriaVariables.erase(destinoVar);
+                    variablesConocidas[destinoVar] = false;
                 } else {
                     memoriaTemporales.erase(temporal);
                 }
-            } else {
-                memoriaTemporales.erase(temporal);
             }
             pc++;
         }
@@ -1821,7 +1906,7 @@ void reiniciarEstado(EstadoSemantico& estado) {
     estado.idDestinoAsignacion.clear();
     estado.tipoDestinoAsignacion = TipoDato::ERROR_SEMANTICO;
     estado.siguienteDireccionRAM = 0;
-    estado.siguienteTemporal = 21;
+    estado.siguienteTemporal = 1;
     estado.CONT = 1;
     estado.tablaLiterales.clear();
     estado.literalAId.clear();
@@ -1833,9 +1918,6 @@ void reiniciarEstado(EstadoSemantico& estado) {
     while (!estado.PSaltos.empty()) estado.PSaltos.pop();
     while (!estado.temporalesDisponibles.empty()) {
         estado.temporalesDisponibles.pop();
-    }
-    for (int i = 20; i >= 1; --i) {
-        estado.temporalesDisponibles.push(BASE_TEMPORALES + i);
     }
 }
 

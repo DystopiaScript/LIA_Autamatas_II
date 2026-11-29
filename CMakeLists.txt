@@ -25,3 +25,6 @@ add_executable(AnalizadorLexicoLIA ${SOURCES} ${HEADERS})
 
 # Enlazar las librerías de Qt6 al ejecutable
 target_link_libraries(AnalizadorLexicoLIA PRIVATE Qt6::Widgets)
+
+# Máquina Virtual independiente para ejecutar archivos .liac en consola
+add_executable(lia_vm vm/main_vm.cpp src/BytecodeVM.cpp)

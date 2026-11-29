@@ -1,0 +1,27 @@
+class ( PruebaCiclos ) {
+
+def i, acum : int ;
+
+i = 0 ;
+acum = 0 ;
+
+while ( i < 3 ) {
+    acum = acum + 10 ;
+    i = i + 1 ;
+}
+
+do
+    acum = acum + 5 ;
+    i = i + 1 ;
+dowhile ( i < 5 ) ;
+
+loop {
+    acum = acum + 1 ;
+    if ( acum > 40 ) then {
+        break ;
+    }
+}
+
+output ( acum ) ;
+
+}

@@ -18,14 +18,13 @@
 
 #include <QDialog>
 #include <QString>
+#include "SemanticAnalysis.h"
 
 class QTabWidget;
 class QTextEdit;
 class QTableWidget;
 class QWidget;
 class QCheckBox;
-
-struct SemanticAnalysisResult;
 
 class SemanticWindow : public QDialog {
     Q_OBJECT
@@ -38,6 +37,8 @@ public:
 
 private slots:
     void onToggleModoNumerico(bool checked);
+    void onExportarBytecode();
+    void onEjecutarBytecode();
 
 private:
     QTextEdit* crearPanel(const QString& texto);
@@ -57,7 +58,7 @@ private:
 
     void reconstruirColumnasPilas(bool modoNumerico);
 
-    const SemanticAnalysisResult& m_resultado;
+    SemanticAnalysisResult m_resultado;
     QWidget* m_contenedorColumnasPilas = nullptr;
     QCheckBox* m_chkModoNumerico = nullptr;
 };

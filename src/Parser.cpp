@@ -412,6 +412,11 @@ void Parser::reset() {
     condicionWhilePendiente = false;
     doWhilePendiente = false;
     condicionDoWhilePendiente = false;
+    loopPendiente = false;
+    bloquesAbiertos.clear();
+    saltosWhile.clear();
+    saltosDoWhile.clear();
+    saltosLoop.clear();
     parentesisDeExpresionAbiertos = 0;
     idConstantePendiente.clear();
     tipoConstantePendiente = Semantica::TipoDato::ERROR_SEMANTICO;
@@ -517,10 +522,9 @@ void Parser::ejecutarAccionDeProduccion(int numeroProduccion) {
             break;
         
         case 24: // EST_WHILE -> while ( EXPR ) { ESTATUTOS } 
-            //Espera a que ( EXPR ) se reducida para realizar la accion
-            
+            // Guarda el cuadruplo donde inicia la evaluacion de la condicion
+            estadoSemantico.PSaltos.push(estadoSemantico.CONT);
             condicionWhilePendiente = true;
-
             break;
         
         case 25: // EST_DO -> do ESTATUTOS dowhile ( EXPR ) ; 
@@ -536,6 +540,7 @@ void Parser::ejecutarAccionDeProduccion(int numeroProduccion) {
             Semantica::ControlFlujo::iniciarLoop(estadoSemantico);
             saltosLoop.push_back(estadoSemantico.PSaltos.top());
             loopPendiente = true;
+            bloquesAbiertos.push_back(TipoBloque::BLOQUE_LOOP);
             break;
 
         case 27: // EST_BREAK -> break ;  
@@ -778,14 +783,7 @@ void Parser::ejecutarAccionDeMatch(int terminalEsperado) {
         terminalEsperado == PR_THEN) {
         Semantica::ControlFlujo::iniciarIf(estadoSemantico);
         condicionIfPendiente = false;
-    }
-
-    // La produccion SINO -> else ESTATUTOS no contiene un no terminal
-    // posterior que marque el final del bloque ELSE. Por eso su goto final
-    // se rellena al reconocer la llave de cierre de EST_IF.
-    if (elseIfPendiente && terminalEsperado == LLAVE_CIERRA) {
-        Semantica::ControlFlujo::finalizarIf(estadoSemantico);
-        elseIfPendiente = false;
+        bloquesAbiertos.push_back(TipoBloque::BLOQUE_IF);
     }
 
     //En 'while ( EXPR )', EXPR ya fue reducida antes de hacer match con {
@@ -797,21 +795,33 @@ void Parser::ejecutarAccionDeMatch(int terminalEsperado) {
         saltosWhile.push_back(estadoSemantico.PSaltos.top());
         condicionWhilePendiente = false;
         whilePendiente = true;
+        bloquesAbiertos.push_back(TipoBloque::BLOQUE_WHILE);
+    } else if (terminalEsperado == LLAVE_ABRE && bloquesAbiertos.empty()) {
+        // Llave de apertura de la clase principal
+        bloquesAbiertos.push_back(TipoBloque::BLOQUE_CLASS);
     }
 
-    //Cierre de { ESTATUTOS }
-    //Rellena los gotofalso y gotobreak pendientes 
-    //Queda pendiente si aún hay while's almacenados
-    if(whilePendiente &&
-        terminalEsperado == LLAVE_CIERRA){
-        Semantica::ControlFlujo::finalizarWhile(estadoSemantico);
-        Semantica::ControlFlujo::completarBreak(estadoSemantico);
-        saltosWhile.pop_back();
-        if (saltosWhile.empty())
-        {
-            whilePendiente = false;
+    // Cierre de bloque con '}'
+    if (terminalEsperado == LLAVE_CIERRA && !bloquesAbiertos.empty()) {
+        TipoBloque bloqueCerrado = bloquesAbiertos.back();
+        bloquesAbiertos.pop_back();
+
+        if (bloqueCerrado == TipoBloque::BLOQUE_IF) {
+            if (elseIfPendiente) {
+                Semantica::ControlFlujo::finalizarIf(estadoSemantico);
+                elseIfPendiente = false;
+            }
+        } else if (bloqueCerrado == TipoBloque::BLOQUE_WHILE) {
+            Semantica::ControlFlujo::finalizarWhile(estadoSemantico);
+            Semantica::ControlFlujo::completarBreak(estadoSemantico);
+            if (!saltosWhile.empty()) saltosWhile.pop_back();
+            if (saltosWhile.empty()) whilePendiente = false;
+        } else if (bloqueCerrado == TipoBloque::BLOQUE_LOOP) {
+            Semantica::ControlFlujo::finalizarLoop(estadoSemantico);
+            Semantica::ControlFlujo::completarBreak(estadoSemantico);
+            if (!saltosLoop.empty()) saltosLoop.pop_back();
+            if (saltosLoop.empty()) loopPendiente = false;
         }
-        
     }
 
     //Una vez que ya se completo do ESTATUTOS dowhile
@@ -832,28 +842,11 @@ void Parser::ejecutarAccionDeMatch(int terminalEsperado) {
     {
         Semantica::ControlFlujo::finalizarDoWhile(estadoSemantico);
         Semantica::ControlFlujo::completarBreak(estadoSemantico);
-        saltosDoWhile.pop_back();
+        if (!saltosDoWhile.empty()) saltosDoWhile.pop_back();
         if (saltosDoWhile.empty())
         {
             condicionDoWhilePendiente = false;
         }
-    }
-
-    //Genera el salto una vez recibal el terminal
-    //Rellena gotobreak's pendientes
-    //Se queda pendiente en caso de que hayan loop's pendientes
-    if (loopPendiente &&
-        terminalEsperado == LLAVE_CIERRA)
-    {
-        Semantica::ControlFlujo::finalizarLoop(estadoSemantico);
-        Semantica::ControlFlujo::completarBreak(estadoSemantico);
-        saltosLoop.pop_back();
-        
-        if (saltosLoop.empty())
-        {
-            loopPendiente = false;
-        }
-        
     }
     
 

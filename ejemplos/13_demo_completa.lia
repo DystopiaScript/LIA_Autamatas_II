@@ -1,0 +1,57 @@
+class ( DemoCompleta ) {
+    def n, i, suma, factorial : int ;
+    def promedio, radio, area : float ;
+    def letra : char ;
+    def activo : bool ;
+    def saludo, mensaje : string ;
+
+    const LIMITE : int = 5 ;
+    const PI : float = 3.14 ;
+
+    saludo = "=== DEMO COMPLETA LIA ===" ;
+    output ( saludo ) ;
+
+    letra = 'A' ;
+    activo = ( 10 > 5 ) ;
+    radio = 2.5 ;
+    area = PI * radio * radio ;
+    output ( "Area del circulo:" , area ) ;
+
+    input ( n ) ;
+
+    if ( ( n > 0 ) && activo ) then {
+        output ( "Numero positivo recibido:" , n ) ;
+    else
+        n = 3 ;
+        output ( "Se ajusto n al valor por defecto:" , n ) ;
+    }
+
+    i = 1 ;
+    suma = 0 ;
+    while ( i <= LIMITE ) {
+        suma = suma + i ;
+        i = i + 1 ;
+    }
+    output ( "Sumatoria 1..5 (while):" , suma ) ;
+
+    i = 1 ;
+    factorial = 1 ;
+    do
+        factorial = factorial * i ;
+        i = i + 1 ;
+    dowhile ( ( i <= n ) && ! ( i > 6 ) ) ;
+    output ( "Factorial calculado (do-while):" , factorial ) ;
+
+    i = 0 ;
+    loop {
+        i = i + 1 ;
+        if ( i == 4 ) then {
+            break ;
+        }
+    }
+    output ( "Iteraciones antes del break (loop):" , i ) ;
+
+    promedio = ( suma + factorial ) / 2.0 ;
+    mensaje = "Ejecucion exitosa!" ;
+    output ( mensaje , "Promedio:" , promedio , "Letra:" , letra ) ;
+}

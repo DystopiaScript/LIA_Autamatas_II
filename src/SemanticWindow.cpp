@@ -1,9 +1,15 @@
 #include "SemanticWindow.h"
 
+#include "BytecodeVM.h"
 #include "SemanticAnalysis.h"
 #include "SemanticParser.h"
 
+#include <QCoreApplication>
+#include <QEventLoop>
+#include <QFileDialog>
 #include <QFont>
+#include <QLineEdit>
+#include <QMessageBox>
 #include <QLabel>
 #include <QGroupBox>
 #include <QGridLayout>
@@ -18,8 +24,12 @@
 #include <QFrame>
 #include <QVBoxLayout>
 #include <QCheckBox>
+#include <QPushButton>
+#include <QScrollBar>
+#include <memory>
 
 #include <algorithm>
+#include <functional>
 #include <utility>
 
 namespace {
@@ -44,14 +54,16 @@ QTableWidgetItem* celda(const QString& texto) {
 // ----------------------------------------------------------------------------
 
 QString formatearOperador(int cod, bool modoNumerico) {
-    QString op = QString::fromStdString(Semantica::codigoAOperador(cod));
     if (modoNumerico) {
-        return QString("%1 (%2)").arg(op).arg(cod);
+        return QString::number(cod);
     }
-    return op;
+    return QString::fromStdString(Semantica::codigoAOperador(cod));
 }
 
 QString formatearOperando(int cod, const Semantica::EstadoSemantico& estado, bool modoNumerico) {
+    if (modoNumerico) {
+        return QString::number(cod);
+    }
     if (cod == Semantica::OPERANDO_NULO) {
         return "_";
     }
@@ -59,9 +71,6 @@ QString formatearOperando(int cod, const Semantica::EstadoSemantico& estado, boo
     if (cod >= 0 && cod < Semantica::BASE_TEMPORALES) {
         for (const auto& [id, sim] : estado.tablaSimbolos) {
             if (sim.direccionRAM == cod) {
-                if (modoNumerico) {
-                    return QString("%1 (RAM[%2])").arg(QString::fromStdString(id)).arg(cod);
-                }
                 return QString::fromStdString(id);
             }
         }
@@ -70,18 +79,12 @@ QString formatearOperando(int cod, const Semantica::EstadoSemantico& estado, boo
     // Temporal ($T1, $T2...)
     if (cod > Semantica::BASE_TEMPORALES && cod < Semantica::BASE_CONSTANTES) {
         int n = cod - Semantica::BASE_TEMPORALES;
-        if (modoNumerico) {
-            return QString("t%1 (%2)").arg(n).arg(cod);
-        }
         return QString("t%1").arg(n);
     }
     // Constante / Literal
     if (cod > Semantica::BASE_CONSTANTES) {
         auto it = estado.tablaLiterales.find(cod);
         if (it != estado.tablaLiterales.end()) {
-            if (modoNumerico) {
-                return QString("%1 (%2)").arg(QString::fromStdString(it->second)).arg(cod);
-            }
             return QString::fromStdString(it->second);
         }
     }
@@ -89,147 +92,52 @@ QString formatearOperando(int cod, const Semantica::EstadoSemantico& estado, boo
 }
 
 QString formatearTipo(int cod, bool modoNumerico) {
-    QString t;
-    switch (cod) {
-        case Semantica::TIPO_NUM_ENTERO:   t = "int"; break;
-        case Semantica::TIPO_NUM_REAL:     t = "real"; break;
-        case Semantica::TIPO_NUM_CARACTER: t = "char"; break;
-        case Semantica::TIPO_NUM_BOOLEANO: t = "bool"; break;
-        case Semantica::TIPO_NUM_CADENA:   t = "string"; break;
-        default:                           t = "error"; break;
-    }
     if (modoNumerico) {
-        return QString("%1 (%2)").arg(t).arg(cod);
+        return QString::number(cod);
     }
-    return t;
+    switch (cod) {
+        case Semantica::TIPO_NUM_ENTERO:   return "int";
+        case Semantica::TIPO_NUM_REAL:     return "real";
+        case Semantica::TIPO_NUM_CARACTER: return "char";
+        case Semantica::TIPO_NUM_BOOLEANO: return "bool";
+        case Semantica::TIPO_NUM_CADENA:   return "string";
+        default:                           return "error";
+    }
 }
 
 QString formatearAvail(int cod, bool modoNumerico) {
-    int n = cod > Semantica::BASE_TEMPORALES ? (cod - Semantica::BASE_TEMPORALES) : cod;
     if (modoNumerico) {
-        return QString("t%1 (%2)").arg(n).arg(cod);
+        return QString::number(cod);
     }
+    int n = cod > Semantica::BASE_TEMPORALES ? (cod - Semantica::BASE_TEMPORALES) : cod;
     return QString("t%1").arg(n);
 }
 
-struct TarjetaInfo {
-    QString titulo;
-    QString accion;
-    QStringList items;
-    QString pie;
-};
-
-QFrame* crearTarjetaWidget(const TarjetaInfo& tarjeta) {
-    auto* frame = new QFrame();
-    frame->setFrameShape(QFrame::Box);
-    frame->setStyleSheet(
-        "QFrame {"
-        "  background-color: white;"
-        "  border: 1px solid #707070;"
-        "  border-radius: 0px;"
-        "  padding: 4px;"
-        "}"
-    );
-
-    auto* cardLayout = new QVBoxLayout(frame);
-    cardLayout->setContentsMargins(6, 6, 6, 6);
-    cardLayout->setSpacing(2);
-
-    auto* lblTitulo = new QLabel(tarjeta.titulo, frame);
-    lblTitulo->setStyleSheet(
-        "font-family: 'Consolas', 'Courier New', monospace; "
-        "font-weight: bold; font-size: 9pt; color: #111;"
-    );
-    cardLayout->addWidget(lblTitulo);
-
-    if (!tarjeta.accion.isEmpty()) {
-        auto* lblAccion = new QLabel(tarjeta.accion, frame);
-        lblAccion->setStyleSheet(
-            "font-family: 'Consolas', 'Courier New', monospace; "
-            "font-size: 9pt; color: #222;"
-        );
-        lblAccion->setWordWrap(true);
-        cardLayout->addWidget(lblAccion);
-    }
-
-    auto* lblTope = new QLabel("Tope a base:", frame);
-    lblTope->setStyleSheet(
-        "font-family: 'Consolas', 'Courier New', monospace; "
-        "font-size: 9pt; color: #333;"
-    );
-    cardLayout->addWidget(lblTope);
-
-    QString contenidoItems;
-    if (tarjeta.items.isEmpty()) {
-        contenidoItems = "  (vacia)";
-    } else {
-        for (int k = 0; k < tarjeta.items.size(); ++k) {
-            contenidoItems += QString("  %1. %2\n").arg(k + 1).arg(tarjeta.items[k]);
-        }
-        if (contenidoItems.endsWith('\n')) {
-            contenidoItems.chop(1);
-        }
-    }
-
-    auto* lblItems = new QLabel(contenidoItems, frame);
-    lblItems->setStyleSheet(
-        "font-family: 'Consolas', 'Courier New', monospace; "
-        "font-size: 9pt; color: #000;"
-    );
-    lblItems->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    cardLayout->addWidget(lblItems);
-
-    if (!tarjeta.pie.isEmpty()) {
-        auto* lblPie = new QLabel(tarjeta.pie, frame);
-        lblPie->setStyleSheet(
-            "font-family: 'Consolas', 'Courier New', monospace; "
-            "font-size: 9pt; color: #444;"
-        );
-        cardLayout->addWidget(lblPie);
-    }
-
-    return frame;
+QString unirLista(const QStringList& items) {
+    return items.isEmpty() ? "-" : items.join(", ");
 }
 
-QWidget* crearColumnaWidget(const QString& titulo, const QList<TarjetaInfo>& tarjetas) {
-    auto* contenedor = new QWidget();
-    auto* layout = new QVBoxLayout(contenedor);
-    layout->setContentsMargins(0, 0, 0, 0);
-    layout->setSpacing(0);
-
-    auto* header = new QLabel(titulo, contenedor);
-    header->setAlignment(Qt::AlignCenter);
-    header->setStyleSheet(
-        "background-color: #e5e7eb;"
-        "color: #111827;"
-        "font-family: 'Consolas', 'Courier New', monospace;"
-        "font-weight: bold;"
-        "font-size: 10pt;"
-        "padding: 6px;"
-        "border: 1px solid #9ca3af;"
-        "border-bottom: none;"
-    );
-    layout->addWidget(header);
-
-    auto* scroll = new QScrollArea(contenedor);
-    scroll->setWidgetResizable(true);
-    scroll->setStyleSheet(
-        "QScrollArea { border: 1px solid #9ca3af; background-color: #f3f4f6; }"
-    );
-
-    auto* cardsContainer = new QWidget(scroll);
-    auto* cardsLayout = new QVBoxLayout(cardsContainer);
-    cardsLayout->setContentsMargins(5, 5, 5, 5);
-    cardsLayout->setSpacing(6);
-
-    for (const auto& t : tarjetas) {
-        cardsLayout->addWidget(crearTarjetaWidget(t));
+Bytecode::Programa construirProgramaBytecode(const Semantica::EstadoSemantico& estado) {
+    Bytecode::Programa prog;
+    for (const auto& [nombre, sim] : estado.tablaSimbolos) {
+        Bytecode::SimboloVM s;
+        s.direccionRAM = sim.direccionRAM;
+        s.nombre = sim.id;
+        s.tipo = Semantica::tipoACodigo(sim.tipo);
+        s.esConstante = sim.esConstante;
+        s.valorInicial = sim.esConstante ? sim.valorConstante : "";
+        prog.simbolos.push_back(s);
     }
-    cardsLayout->addStretch();
-    scroll->setWidget(cardsContainer);
-
-    layout->addWidget(scroll, 1);
-    return contenedor;
+    prog.literales = estado.tablaLiterales;
+    for (const auto& c : estado.cuadruplos) {
+        Bytecode::CuadruploVM qc;
+        qc.coper = c.coperNum;
+        qc.op1 = c.op1Num;
+        qc.op2 = c.op2Num;
+        qc.res = c.resNum;
+        prog.cuadruplos.push_back(qc);
+    }
+    return prog;
 }
 
 } // namespace
@@ -238,6 +146,9 @@ SemanticWindow::SemanticWindow(
     const SemanticAnalysisResult& resultado,
     QWidget* parent
 ) : QDialog(parent), m_resultado(resultado) {
+    // Permitir maximizar y minimizar como una ventana normal
+    setWindowFlags(Qt::Window | Qt::WindowMinMaxButtonsHint | Qt::WindowCloseButtonHint);
+
     setWindowTitle("Resultados del análisis semántico");
     resize(1450, 900);
     setMinimumSize(1100, 700);
@@ -245,6 +156,9 @@ SemanticWindow::SemanticWindow(
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(16, 16, 16, 16);
     layout->setSpacing(10);
+
+    // Barra superior con estado y botón visible de maximizar / restaurar
+    auto* topLayout = new QHBoxLayout();
 
     auto* estado = new QLabel(
         resultado.correcto
@@ -257,7 +171,33 @@ SemanticWindow::SemanticWindow(
             ? "font-weight: bold; color: #187a2f; font-size: 15px;"
             : "font-weight: bold; color: #b3261e; font-size: 15px;"
     );
-    layout->addWidget(estado);
+    topLayout->addWidget(estado);
+    topLayout->addStretch();
+
+    if (resultado.correcto) {
+        auto* btnExportar = new QPushButton("Generar .liac", this);
+        connect(btnExportar, &QPushButton::clicked, this, &SemanticWindow::onExportarBytecode);
+        topLayout->addWidget(btnExportar);
+
+        auto* btnEjecutar = new QPushButton("Ejecutar", this);
+        btnEjecutar->setStyleSheet("QPushButton { background-color: #4CAF50; color: white; font-weight: bold; }");
+        connect(btnEjecutar, &QPushButton::clicked, this, &SemanticWindow::onEjecutarBytecode);
+        topLayout->addWidget(btnEjecutar);
+    }
+
+    auto* btnMaximizar = new QPushButton("Maximizar", this);
+    connect(btnMaximizar, &QPushButton::clicked, this, [this, btnMaximizar]() {
+        if (isMaximized()) {
+            showNormal();
+            btnMaximizar->setText("Maximizar");
+        } else {
+            showMaximized();
+            btnMaximizar->setText("Restaurar");
+        }
+    });
+    topLayout->addWidget(btnMaximizar);
+
+    layout->addLayout(topLayout);
 
     auto* pestañas = new QTabWidget(this);
     pestañas->addTab(
@@ -287,29 +227,221 @@ SemanticWindow::SemanticWindow(
     }
     pestañas->addTab(crearPanel(errores), "Errores semánticos");
     layout->addWidget(pestañas);
-
-    setStyleSheet(
-        "QDialog, QWidget { background-color: #f0f0f0; color: #202020; }"
-        "QTabWidget::pane { border: 1px solid #cbd5e1; "
-        "background: #f0f0f0; border-radius: 6px; }"
-        "QTabBar::tab { background: #e6e6e6; color: #202020; "
-        "padding: 8px 16px; margin-right: 2px; font-weight: bold; }"
-        "QTabBar::tab:selected { background: #2563eb; color: white; "
-        "border-radius: 4px; }"
-        "QTableWidget, QTextEdit { background-color: white; color: #202020; "
-        "border: 1px solid #a0a0a0; }"
-        "QTableWidget::item { color: #202020; }"
-        "QHeaderView::section { background-color: #d9d9d9; color: #202020; "
-        "font-weight: bold; border: 1px solid #a0a0a0; }"
-        "QGroupBox { font-weight: bold; margin-top: 10px; "
-        "background: white; border: 1px solid #a0a0a0; "
-        "border-radius: 6px; padding: 12px; }"
-        "QCheckBox { font-family: 'Consolas', 'Courier New', monospace; font-size: 9pt; }"
-    );
 }
 
 void SemanticWindow::onToggleModoNumerico(bool checked) {
     reconstruirColumnasPilas(checked);
+}
+
+void SemanticWindow::onExportarBytecode() {
+    if (!m_resultado.correcto) {
+        QMessageBox::warning(this, "Exportar Bytecode", "No se puede exportar porque el análisis tiene errores.");
+        return;
+    }
+
+    const QString ruta = QFileDialog::getSaveFileName(
+        this,
+        "Guardar archivo de bytecode LIA",
+        "programa.liac",
+        "Bytecode LIA (*.liac);;Todos los archivos (*.*)"
+    );
+    if (ruta.isEmpty()) {
+        return;
+    }
+
+    const Bytecode::Programa prog = construirProgramaBytecode(m_resultado.estado);
+    std::string error;
+    if (!prog.guardarArchivo(ruta.toStdString(), error)) {
+        QMessageBox::critical(this, "Error al exportar", QString::fromStdString(error));
+        return;
+    }
+
+    QMessageBox::information(
+        this,
+        "Bytecode exportado",
+        QString("Archivo generado correctamente:\n%1\n\nPuedes ejecutarlo en memoria desde aquí o desde consola con:\nlia_vm \"%1\"").arg(ruta)
+    );
+}
+
+void SemanticWindow::onEjecutarBytecode() {
+    if (!m_resultado.correcto) {
+        QMessageBox::warning(this, "Ejecutar Bytecode", "No se puede ejecutar porque el análisis tiene errores.");
+        return;
+    }
+
+    // Serializar y recargar desde bytecode para verificar el flujo real de la VM
+    const Bytecode::Programa progCompilado = construirProgramaBytecode(m_resultado.estado);
+    Bytecode::Programa progEnMemoria;
+    std::string errorCarga;
+    if (!progEnMemoria.desdeTexto(progCompilado.aTexto(), errorCarga)) {
+        QMessageBox::critical(this, "Error de Bytecode", QString::fromStdString(errorCarga));
+        return;
+    }
+
+    QDialog consolaDlg(this);
+    consolaDlg.setWindowTitle("Consola de Ejecución - Máquina Virtual LIA");
+    consolaDlg.resize(740, 500);
+    consolaDlg.setModal(true);
+
+    auto* dlgLayout = new QVBoxLayout(&consolaDlg);
+    auto* lblInfo = new QLabel(
+        QString("Bytecode cargado en memoria: %1 símbolos | %2 literales | %3 cuádruplos")
+            .arg(progEnMemoria.simbolos.size())
+            .arg(progEnMemoria.literales.size())
+            .arg(progEnMemoria.cuadruplos.size()),
+        &consolaDlg
+    );
+    lblInfo->setStyleSheet("font-family: 'Consolas', monospace; font-weight: bold;");
+    dlgLayout->addWidget(lblInfo);
+
+    auto* consola = new QTextEdit(&consolaDlg);
+    consola->setReadOnly(true);
+    consola->setStyleSheet(
+        "QTextEdit { background-color: #0f172a; color: #e2e8f0; "
+        "font-family: 'Consolas', 'Courier New', monospace; font-size: 10pt; "
+        "border: 1px solid #334155; border-top-left-radius: 6px; border-top-right-radius: 6px; padding: 8px; }"
+    );
+    dlgLayout->addWidget(consola, 1);
+
+    // Barra inferior de entrada estilo terminal oscura
+    auto* inputFrame = new QFrame(&consolaDlg);
+    inputFrame->setStyleSheet(
+        "QFrame { background-color: #1e293b; border: 1px solid #334155; "
+        "border-top: none; border-bottom-left-radius: 6px; border-bottom-right-radius: 6px; padding: 4px; }"
+    );
+    auto* inputLayout = new QHBoxLayout(inputFrame);
+    inputLayout->setContentsMargins(6, 4, 6, 4);
+    inputLayout->setSpacing(6);
+
+    auto* lblPrompt = new QLabel(">", inputFrame);
+    lblPrompt->setStyleSheet("color: #38bdf8; font-family: 'Consolas', monospace; font-weight: bold; font-size: 11pt; border: none;");
+    inputLayout->addWidget(lblPrompt);
+
+    auto* inputEdit = new QLineEdit(inputFrame);
+    inputEdit->setEnabled(false);
+    inputEdit->setPlaceholderText("Esperando ejecución...");
+    inputEdit->setStyleSheet(
+        "QLineEdit { background-color: #0f172a; color: #f8fafc; border: 1px solid #475569; "
+        "border-radius: 4px; padding: 4px 8px; font-family: 'Consolas', monospace; font-size: 10pt; }"
+        "QLineEdit:disabled { background-color: #1e293b; color: #64748b; border: 1px solid #334155; }"
+    );
+    inputLayout->addWidget(inputEdit, 1);
+
+    auto* btnEnviar = new QPushButton("Enviar", inputFrame);
+    btnEnviar->setEnabled(false);
+    btnEnviar->setCursor(Qt::PointingHandCursor);
+    btnEnviar->setStyleSheet(
+        "QPushButton { background-color: #2563eb; color: white; font-weight: bold; padding: 5px 12px; border-radius: 4px; }"
+        "QPushButton:disabled { background-color: #334155; color: #64748b; }"
+    );
+    inputLayout->addWidget(btnEnviar);
+    dlgLayout->addWidget(inputFrame);
+
+    auto* btnCerrar = new QPushButton("Cerrar", &consolaDlg);
+    connect(btnCerrar, &QPushButton::clicked, &consolaDlg, &QDialog::accept);
+    dlgLayout->addWidget(btnCerrar);
+
+    bool ventanaCerrada = false;
+    connect(&consolaDlg, &QDialog::finished, [&ventanaCerrada]() {
+        ventanaCerrada = true;
+    });
+
+    consolaDlg.show();
+    QCoreApplication::processEvents();
+
+    Bytecode::VirtualMachine vm;
+    const auto res = vm.ejecutar(
+        progEnMemoria,
+        [consola](const std::string& salida) {
+            consola->append(QString::fromStdString(salida));
+            QCoreApplication::processEvents();
+        },
+        [&](const std::string& nombreVar, int tipo, std::string& outValor) -> bool {
+            if (ventanaCerrada) {
+                return false;
+            }
+            const QString prompt = QString("[input %1 (%2)]:")
+                .arg(QString::fromStdString(nombreVar))
+                .arg(QString::fromStdString(Bytecode::nombreTipo(tipo)));
+
+            consola->append(QString("<span style='color:#38bdf8;'>%1</span>").arg(prompt));
+            inputEdit->clear();
+            inputEdit->setPlaceholderText(QString("Escribe el valor para %1 y presiona Enter...").arg(QString::fromStdString(nombreVar)));
+            inputEdit->setEnabled(true);
+            btnEnviar->setEnabled(true);
+            inputEdit->setFocus();
+
+            QEventLoop loop;
+            bool enviado = false;
+            auto connEnter = connect(inputEdit, &QLineEdit::returnPressed, &loop, [&]() {
+                enviado = true;
+                loop.quit();
+            });
+            auto connBtn = connect(btnEnviar, &QPushButton::clicked, &loop, [&]() {
+                enviado = true;
+                loop.quit();
+            });
+            auto connClose = connect(&consolaDlg, &QDialog::finished, &loop, [&]() {
+                ventanaCerrada = true;
+                loop.quit();
+            });
+
+            loop.exec();
+
+            disconnect(connEnter);
+            disconnect(connBtn);
+            disconnect(connClose);
+
+            inputEdit->setEnabled(false);
+            btnEnviar->setEnabled(false);
+            inputEdit->setPlaceholderText("Ejecutando...");
+
+            if (!enviado || ventanaCerrada) {
+                return false;
+            }
+
+            const QString texto = inputEdit->text();
+            inputEdit->clear();
+            outValor = texto.toStdString();
+            consola->append(QString("<span style='color:#4ade80;'>&gt; %1</span>").arg(texto.toHtmlEscaped()));
+            QCoreApplication::processEvents();
+            return true;
+        }
+    );
+
+    inputEdit->setPlaceholderText("Ejecución finalizada.");
+    consola->append("");
+    if (res.exito) {
+        consola->append(
+            QString("--- Ejecución finalizada correctamente (%1 instrucciones) ---")
+                .arg(res.pasosEjecutados)
+        );
+    } else {
+        consola->append(
+            QString("[ERROR DE EJECUCIÓN] %1").arg(QString::fromStdString(res.error))
+        );
+    }
+
+    if (!progEnMemoria.simbolos.empty()) {
+        consola->append("\n--- Estado final de variables en VRAM ---");
+        for (const auto& s : progEnMemoria.simbolos) {
+            if (s.esConstante) continue;
+            auto it = res.vramFinal.find(s.direccionRAM);
+            const QString val = (it != res.vramFinal.end() && it->second.inicializada)
+                ? QString::fromStdString(it->second.valor)
+                : "<no inicializada>";
+            consola->append(
+                QString("  VRAM[%1] %2 = %3")
+                    .arg(s.direccionRAM)
+                    .arg(QString::fromStdString(s.nombre))
+                    .arg(val)
+            );
+        }
+    }
+
+    if (!ventanaCerrada && consolaDlg.isVisible()) {
+        consolaDlg.exec();
+    }
 }
 
 QTextEdit* SemanticWindow::crearPanel(const QString& texto) {
@@ -468,44 +600,29 @@ QWidget* SemanticWindow::crearTablasPilas(
     (void)resultado;
     auto* panel = new QWidget(this);
     auto* panelLayout = new QVBoxLayout(panel);
-    panelLayout->setContentsMargins(10, 10, 10, 10);
-    panelLayout->setSpacing(8);
+    panelLayout->setContentsMargins(8, 8, 8, 8);
+    panelLayout->setSpacing(6);
 
-    // Encabezado superior con estilo del diseño didáctico
-    auto* headerLayout = new QHBoxLayout();
-
-    auto* titulosBox = new QVBoxLayout();
-    titulosBox->setSpacing(2);
-
-    auto* lblTitulo = new QLabel("PILAS - HISTORIAL AUTOMATICO COMPLETO", panel);
-    lblTitulo->setStyleSheet(
-        "font-family: 'Consolas', 'Courier New', monospace; "
-        "font-weight: bold; font-size: 11pt; color: #111827;"
+    auto* topBar = new QHBoxLayout();
+    auto* lblInfo = new QLabel(
+        "Un movimiento por celda (vacío si la pila no cambió en ese paso)",
+        panel
     );
-    titulosBox->addWidget(lblTitulo);
-
-    auto* lblSubtitulo = new QLabel("Cinco pilas verticales | Historial completo sin seleccionar pasos", panel);
-    lblSubtitulo->setStyleSheet(
-        "font-family: 'Consolas', 'Courier New', monospace; "
-        "font-size: 9pt; color: #4b5563;"
-    );
-    titulosBox->addWidget(lblSubtitulo);
-
-    headerLayout->addLayout(titulosBox);
-    headerLayout->addStretch();
+    lblInfo->setStyleSheet("font-size: 9pt;");
+    topBar->addWidget(lblInfo);
+    topBar->addStretch();
 
     m_chkModoNumerico = new QCheckBox("Mostrar códigos numéricos internos", panel);
     m_chkModoNumerico->setChecked(false);
     connect(m_chkModoNumerico, &QCheckBox::toggled, this, &SemanticWindow::onToggleModoNumerico);
-    headerLayout->addWidget(m_chkModoNumerico);
+    topBar->addWidget(m_chkModoNumerico);
 
-    panelLayout->addLayout(headerLayout);
+    panelLayout->addLayout(topBar);
 
-    // Contenedor dinámico de las 5 columnas verticales
     m_contenedorColumnasPilas = new QWidget(panel);
-    auto* colLayout = new QHBoxLayout(m_contenedorColumnasPilas);
+    auto* colLayout = new QVBoxLayout(m_contenedorColumnasPilas);
     colLayout->setContentsMargins(0, 0, 0, 0);
-    colLayout->setSpacing(6);
+    colLayout->setSpacing(0);
     panelLayout->addWidget(m_contenedorColumnasPilas, 1);
 
     reconstruirColumnasPilas(false);
@@ -516,7 +633,6 @@ QWidget* SemanticWindow::crearTablasPilas(
 void SemanticWindow::reconstruirColumnasPilas(bool modoNumerico) {
     if (!m_contenedorColumnasPilas) return;
 
-    // Limpiar contenido previo de las columnas
     QLayoutItem* item;
     while ((item = m_contenedorColumnasPilas->layout()->takeAt(0)) != nullptr) {
         if (item->widget()) {
@@ -525,219 +641,102 @@ void SemanticWindow::reconstruirColumnasPilas(bool modoNumerico) {
         delete item;
     }
 
-    auto* layout = qobject_cast<QHBoxLayout*>(m_contenedorColumnasPilas->layout());
+    auto* layout = qobject_cast<QVBoxLayout*>(m_contenedorColumnasPilas->layout());
     if (!layout) return;
 
-    QList<TarjetaInfo> tarjetasOperadores;
-    QList<TarjetaInfo> tarjetasOperandos;
-    QList<TarjetaInfo> tarjetasTipos;
-    QList<TarjetaInfo> tarjetasSaltos;
-    QList<TarjetaInfo> tarjetasAvails;
-
-    // -------------------------------------------------------------------------
-    // 1. ESTADO INICIAL PARA LAS 5 PILAS
-    // -------------------------------------------------------------------------
-    tarjetasOperadores.append({"ESTADO\nINICIAL", "", {}, ""});
-    tarjetasOperandos.append({"ESTADO\nINICIAL", "", {}, ""});
-    tarjetasTipos.append({"ESTADO\nINICIAL", "", {}, ""});
-    tarjetasSaltos.append({"ESTADO\nINICIAL", "", {}, ""});
-
-    // AVAILS inicial: pool didáctico de t1 a t20
-    QStringList initAvail;
-    std::vector<int> prevAvails;
-    for (int i = 1; i <= 20; ++i) {
-        int cod = Semantica::BASE_TEMPORALES + i;
-        prevAvails.push_back(cod);
-        initAvail.append(formatearAvail(cod, modoNumerico));
-    }
-    // En el vector interno, el tope está al final (t1), así que para inicializar
-    // mantenemos [t20, t19, ..., t1] para que el tope sea t1
-    std::reverse(prevAvails.begin(), prevAvails.end());
-
-    tarjetasAvails.append({"ESTADO\nINICIAL", "", initAvail, ""});
+    auto* tabla = new QTableWidget(m_contenedorColumnasPilas);
+    tabla->setColumnCount(6);
+    tabla->setHorizontalHeaderLabels({
+        "Paso",
+        "PilaO (Operandos)",
+        "PTipos (Tipos)",
+        "POper (Operadores)",
+        "PSaltos (Saltos)",
+        "AVAILS (Temporales)"
+    });
 
     std::vector<int> prevOperadores;
     std::vector<int> prevOperandos;
     std::vector<int> prevTipos;
     std::vector<int> prevSaltos;
+    std::vector<int> prevAvails;
 
-    int cambiosOperadores = 0;
-    int cambiosOperandos = 0;
-    int cambiosTipos = 0;
-    int cambiosSaltos = 0;
-    int cambiosAvails = 0;
-
-    // -------------------------------------------------------------------------
-    // 2. RECORRIDO DEL HISTORIAL PASO POR PASO
-    // -------------------------------------------------------------------------
-    for (const auto& paso : m_resultado.estado.historialPilas) {
-        const QString pasoTitulo = QString("PASO %1").arg(paso.paso);
-        const QString accionPaso = QString::fromStdString(paso.accion);
-
-        // --- OPERADORES ---
-        if (paso.operadoresNum != prevOperadores) {
-            cambiosOperadores++;
-            TarjetaInfo t;
-            t.titulo = pasoTitulo;
-            if (paso.operadoresNum.size() > prevOperadores.size()) {
-                int cod = paso.operadoresNum.back();
-                t.accion = "PUSH\nOperadores: " + formatearOperador(cod, modoNumerico);
-            } else if (paso.operadoresNum.size() < prevOperadores.size()) {
-                int cod = prevOperadores.empty() ? 0 : prevOperadores.back();
-                if (cod == Semantica::OP_NUM_PAREN_ABRE) {
-                    t.accion = "POP fondo\nfalso '('";
-                } else {
-                    t.accion = "POP\nOperadores: " + formatearOperador(cod, modoNumerico);
-                }
-            } else {
-                t.accion = accionPaso;
-            }
-            for (auto it = paso.operadoresNum.rbegin(); it != paso.operadoresNum.rend(); ++it) {
-                t.items.append(formatearOperador(*it, modoNumerico));
-            }
-            tarjetasOperadores.append(t);
-            prevOperadores = paso.operadoresNum;
+    auto describirCambio = [modoNumerico](const std::vector<int>& actual,
+                                          const std::vector<int>& previo,
+                                          const std::function<QString(int)>& fmt) -> QString {
+        if (actual == previo) {
+            return "";
         }
-
-        // --- OPERANDOS ---
-        if (paso.operandosNum != prevOperandos) {
-            cambiosOperandos++;
-            TarjetaInfo t;
-            t.titulo = pasoTitulo;
-            if (accionPaso.contains("declaracion")) {
-                t.accion = accionPaso;
-            } else if (paso.operandosNum.size() > prevOperandos.size()) {
-                int cod = paso.operandosNum.back();
-                t.accion = "PUSH\nOperandos : " + formatearOperando(cod, m_resultado.estado, modoNumerico);
-            } else if (paso.operandosNum.size() < prevOperandos.size()) {
-                int cod = prevOperandos.empty() ? 0 : prevOperandos.back();
-                t.accion = "POP\nOperandos : " + formatearOperando(cod, m_resultado.estado, modoNumerico);
-            } else {
-                t.accion = accionPaso;
-            }
-            for (auto it = paso.operandosNum.rbegin(); it != paso.operandosNum.rend(); ++it) {
-                t.items.append(formatearOperando(*it, m_resultado.estado, modoNumerico));
-            }
-            tarjetasOperandos.append(t);
-            prevOperandos = paso.operandosNum;
+        if (actual.size() > previo.size()) {
+            return fmt(actual.back());
         }
-
-        // --- TIPOS ---
-        if (paso.tiposNum != prevTipos) {
-            cambiosTipos++;
-            TarjetaInfo t;
-            t.titulo = pasoTitulo;
-            if (accionPaso.contains("destino") || accionPaso.contains("Operandos/Tipos")) {
-                t.accion = accionPaso;
-            } else if (paso.tiposNum.size() > prevTipos.size()) {
-                int cod = paso.tiposNum.back();
-                t.accion = "PUSH\nTipo: " + formatearTipo(cod, modoNumerico);
-            } else if (paso.tiposNum.size() < prevTipos.size()) {
-                int cod = prevTipos.empty() ? 0 : prevTipos.back();
-                t.accion = "POP\nTipo: " + formatearTipo(cod, modoNumerico);
-            } else {
-                t.accion = accionPaso;
+        if (actual.size() < previo.size()) {
+            if (previo.empty()) {
+                return modoNumerico ? "" : "pop";
             }
-            for (auto it = paso.tiposNum.rbegin(); it != paso.tiposNum.rend(); ++it) {
-                t.items.append(formatearTipo(*it, modoNumerico));
-            }
-            tarjetasTipos.append(t);
-            prevTipos = paso.tiposNum;
+            return modoNumerico ? fmt(previo.back()) : ("pop (" + fmt(previo.back()) + ")");
         }
-
-        // --- SALTOS ---
-        if (paso.saltos != prevSaltos) {
-            cambiosSaltos++;
-            TarjetaInfo t;
-            t.titulo = pasoTitulo;
-            if (paso.saltos.size() > prevSaltos.size()) {
-                int salto = paso.saltos.back();
-                t.accion = QString("PUSH\nSalto: cuadruplo %1").arg(salto);
-            } else if (paso.saltos.size() < prevSaltos.size()) {
-                int salto = prevSaltos.empty() ? 0 : prevSaltos.back();
-                t.accion = QString("POP\nSalto: completado %1").arg(salto);
-            } else {
-                t.accion = accionPaso;
-            }
-            for (auto it = paso.saltos.rbegin(); it != paso.saltos.rend(); ++it) {
-                t.items.append(QString("Cuadruplo %1").arg(*it));
-            }
-            tarjetasSaltos.append(t);
-            prevSaltos = paso.saltos;
-        }
-
-        // --- AVAILS ---
-        if (paso.availNum != prevAvails) {
-            cambiosAvails++;
-            TarjetaInfo t;
-            t.titulo = pasoTitulo;
-            if (paso.availNum.size() < prevAvails.size()) {
-                int cod = prevAvails.empty() ? 0 : prevAvails.back();
-                t.accion = "POP Avails:\nocupar " + formatearAvail(cod, modoNumerico);
-            } else if (paso.availNum.size() > prevAvails.size()) {
-                int cod = paso.availNum.empty() ? 0 : paso.availNum.back();
-                t.accion = "PUSH Avails:\nliberar " + formatearAvail(cod, modoNumerico);
-            } else {
-                t.accion = accionPaso;
-            }
-            for (auto it = paso.availNum.rbegin(); it != paso.availNum.rend(); ++it) {
-                t.items.append(formatearAvail(*it, modoNumerico));
-            }
-            tarjetasAvails.append(t);
-            prevAvails = paso.availNum;
-        }
-    }
-
-    // -------------------------------------------------------------------------
-    // 3. TARJETA DE ESTADO FINAL PARA CADA PILA
-    // -------------------------------------------------------------------------
-    auto agregarEstadoFinal = [&](QList<TarjetaInfo>& lista, int cambios, const QStringList& itemsFinales) {
-        if (cambios == 0) {
-            lista.append({
-                "Sin\nmovimientos\nen esta pila.",
-                "--- ESTADO\nFINAL ---",
-                itemsFinales,
-                "Cambios\nregistrados:\n0"
-            });
-        } else {
-            lista.append({
-                "--- ESTADO\nFINAL ---",
-                "",
-                itemsFinales,
-                QString("Cambios\nregistrados:\n%1").arg(cambios)
-            });
-        }
+        return actual.empty() ? "" : fmt(actual.back());
     };
 
-    QStringList opFin, operFin, tipFin, salFin, avFin;
-    for (auto it = prevOperadores.rbegin(); it != prevOperadores.rend(); ++it) {
-        opFin.append(formatearOperador(*it, modoNumerico));
-    }
-    for (auto it = prevOperandos.rbegin(); it != prevOperandos.rend(); ++it) {
-        operFin.append(formatearOperando(*it, m_resultado.estado, modoNumerico));
-    }
-    for (auto it = prevTipos.rbegin(); it != prevTipos.rend(); ++it) {
-        tipFin.append(formatearTipo(*it, modoNumerico));
-    }
-    for (auto it = prevSaltos.rbegin(); it != prevSaltos.rend(); ++it) {
-        salFin.append(QString("Cuadruplo %1").arg(*it));
-    }
-    for (auto it = prevAvails.rbegin(); it != prevAvails.rend(); ++it) {
-        avFin.append(formatearAvail(*it, modoNumerico));
+    int fila = 0;
+    for (const auto& paso : m_resultado.estado.historialPilas) {
+        const QString cOperandos = describirCambio(
+            paso.operandosNum, prevOperandos,
+            [&](int cod) { return formatearOperando(cod, m_resultado.estado, modoNumerico); }
+        );
+        const QString cTipos = describirCambio(
+            paso.tiposNum, prevTipos,
+            [&](int cod) { return formatearTipo(cod, modoNumerico); }
+        );
+        const QString cOperadores = describirCambio(
+            paso.operadoresNum, prevOperadores,
+            [&](int cod) { return formatearOperador(cod, modoNumerico); }
+        );
+        const QString cSaltos = describirCambio(
+            paso.saltos, prevSaltos,
+            [](int s) { return QString::number(s); }
+        );
+
+        QString cAvails;
+        if (paso.availNum != prevAvails) {
+            if (paso.availNum.size() > prevAvails.size()) {
+                cAvails = formatearAvail(paso.availNum.back(), modoNumerico);
+            } else if (paso.availNum.size() < prevAvails.size() && !prevAvails.empty()) {
+                cAvails = modoNumerico
+                    ? formatearAvail(prevAvails.back(), true)
+                    : ("usa " + formatearAvail(prevAvails.back(), false));
+            }
+        }
+
+        prevOperandos = paso.operandosNum;
+        prevTipos = paso.tiposNum;
+        prevOperadores = paso.operadoresNum;
+        prevSaltos = paso.saltos;
+        prevAvails = paso.availNum;
+
+        if (cOperandos.isEmpty() && cTipos.isEmpty() &&
+            cOperadores.isEmpty() && cSaltos.isEmpty() && cAvails.isEmpty()) {
+            continue;
+        }
+
+        tabla->insertRow(fila);
+        tabla->setItem(fila, 0, celda(QString::number(fila + 1)));
+        tabla->setItem(fila, 1, celda(cOperandos));
+        tabla->setItem(fila, 2, celda(cTipos));
+        tabla->setItem(fila, 3, celda(cOperadores));
+        tabla->setItem(fila, 4, celda(cSaltos));
+        tabla->setItem(fila, 5, celda(cAvails));
+        ++fila;
     }
 
-    agregarEstadoFinal(tarjetasOperadores, cambiosOperadores, opFin);
-    agregarEstadoFinal(tarjetasOperandos, cambiosOperandos, operFin);
-    agregarEstadoFinal(tarjetasTipos, cambiosTipos, tipFin);
-    agregarEstadoFinal(tarjetasSaltos, cambiosSaltos, salFin);
-    agregarEstadoFinal(tarjetasAvails, cambiosAvails, avFin);
+    if (fila == 0) {
+        tabla->insertRow(0);
+        tabla->setItem(0, 0, celda("No hubo movimientos en las pilas."));
+        tabla->setSpan(0, 0, 1, 6);
+    }
 
-    // -------------------------------------------------------------------------
-    // 4. CREACIÓN DE LAS 5 COLUMNAS VISUALES
-    // -------------------------------------------------------------------------
-    layout->addWidget(crearColumnaWidget("OPERADORES", tarjetasOperadores), 1);
-    layout->addWidget(crearColumnaWidget("OPERANDOS", tarjetasOperandos), 1);
-    layout->addWidget(crearColumnaWidget("TIPOS", tarjetasTipos), 1);
-    layout->addWidget(crearColumnaWidget("SALTOS", tarjetasSaltos), 1);
-    layout->addWidget(crearColumnaWidget("AVAILS", tarjetasAvails), 1);
+    prepararTabla(tabla);
+    tabla->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    layout->addWidget(tabla);
 }

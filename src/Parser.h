@@ -162,6 +162,14 @@ private:
     // reconocer el punto y coma, cuando ya se tienen sus cuatro partes.
     bool constanteActiva;
     bool asignacionActiva;                 // Se esta procesando una asignacion
+    enum class TipoBloque {
+        BLOQUE_CLASS,
+        BLOQUE_IF,
+        BLOQUE_WHILE,
+        BLOQUE_LOOP
+    };
+    std::vector<TipoBloque> bloquesAbiertos;
+
     bool entradaPorIdentificadorActiva;    // input(id, id, ...) segun gramatica
     bool condicionIfPendiente;             // Se espera cerrar la condicion de if
     bool elseIfPendiente;                  // Se espera cerrar el bloque ELSE
