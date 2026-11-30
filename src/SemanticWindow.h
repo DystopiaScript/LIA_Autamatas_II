@@ -18,13 +18,21 @@
 
 #include <QDialog>
 #include <QString>
-#include "SemanticAnalysis.h"
+#include <string>
+#include <vector>
+#include "SemanticParser.h"
 
 class QTabWidget;
 class QTextEdit;
 class QTableWidget;
 class QWidget;
 class QCheckBox;
+
+struct SemanticAnalysisResult {
+    Semantica::EstadoSemantico estado;
+    std::vector<std::string> errores;
+    bool correcto = false;
+};
 
 class SemanticWindow : public QDialog {
     Q_OBJECT

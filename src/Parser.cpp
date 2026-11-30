@@ -257,9 +257,7 @@ bool Parser::Analiza() {
                 // al léxico (esto es el "Dame_un_token()" / "Va_token" de clase)
                 registrarPaso(nombreSimbolo(X) + " = '" + lexemaActual() +
                               "'. Match: sacar de la pila y pedir nuevo token");
-                // El terminal se reconoce correctamente. Antes de pedir el
-                // siguiente token se ejecuta cualquier accion semantica que
-                // dependa de este match.
+                // [SEMANTICA] Gancho 1 (Match): ejecutar accion que depende del terminal consumido.
                 try {
                     ejecutarAccionDeMatch(X);
                 } catch (const std::exception& error) {
@@ -322,13 +320,7 @@ bool Parser::Analiza() {
                 // derecho EN ORDEN INVERSO (el primer símbolo queda al tope)
                 int longitud = PRODUCCIONES[n - 1][0];
 
-                // Las acciones semánticas se ejecutan al reconocer la
-                // producción, antes de insertar sus símbolos. Esto permite
-                // colocar un operador en POper antes de analizar el operando
-                // que aparece a la derecha en la gramática LL(1).
-                // La tabla predictiva eligio una produccion valida. La
-                // accion se ejecuta antes de insertar el lado derecho para
-                // conservar el orden conceptual del diagrama semantico.
+                // [SEMANTICA] Gancho 2 (Produccion): ejecutar accion al elegir regla n.
                 try {
                     ejecutarAccionDeProduccion(n);
                 } catch (const std::exception& error) {
@@ -376,6 +368,7 @@ bool Parser::Analiza() {
     // programa quedan tokens, el tope será $ y el token actual será otro,
     // cayendo de forma natural en el CASO 3 (error de terminal).
 
+    // [SEMANTICA] Gancho 3 (Fin): evaluar cuadruplos para actualizar tabla de simbolos.
     if (sintaxisCorrecta && semanticaCorrecta) {
         try {
             Semantica::Interprete::ejecutarCuadruplos(estadoSemantico);
@@ -583,44 +576,44 @@ void Parser::ejecutarAccionDeProduccion(int numeroProduccion) {
             entradaPorIdentificadorActiva = true;
             break;
 
-        case 35: // EXPR' -> || EXPR
+        case 35: // [Accion 17] EXPR' -> || EXPR (push '||' en POper)
             // OR tiene la precedencia logica mas baja.
             Expresiones::recibirOperador(estadoSemantico, "||");
             break;
-        case 38: // EXPR2' -> && EXPR2
+        case 38: // [Accion 15] EXPR2' -> && EXPR2 (push '&&' en POper)
             Expresiones::recibirOperador(estadoSemantico, "&&");
             break;
-        case 40: // EXPR3 -> ! EXPR4
+        case 40: // [Accion 13] EXPR3 -> ! EXPR4 (push '!' en POper)
             // '!' se guarda antes de analizar el operando que le sigue.
             Expresiones::recibirOperadorUnario(estadoSemantico, "!");
             break;
-        case 68: // EXPR3 -> - EXPR4
+        case 68: // [Accion 2] EXPR3 -> - EXPR4 (push 'NEG' en POper)
             // '-' al inicio de un factor es negacion numerica, no resta.
             Expresiones::recibirOperadorUnario(estadoSemantico, "-");
             break;
-        case 43: // EXPR4' -> OPREL EXPR5
+        case 43: // [Accion 11] EXPR4' -> OPREL EXPR5 (push relacional en POper)
             Expresiones::recibirOperador(
                 estadoSemantico,
                 tokenActual.lexema
             );
             break;
-        case 52: // EXPR5' -> + EXPR5
+        case 52: // [Accion 9] EXPR5' -> + EXPR5 (push '+' en POper)
             Expresiones::recibirOperador(estadoSemantico, "+");
             break;
-        case 53: // EXPR5' -> - EXPR5
+        case 53: // [Accion 9] EXPR5' -> - EXPR5 (push '-' en POper)
             Expresiones::recibirOperador(estadoSemantico, "-");
             break;
-        case 56: // TERM' -> * TERM
+        case 56: // [Accion 7] TERM' -> * TERM (push '*' en POper)
             Expresiones::recibirOperador(estadoSemantico, "*");
             break;
-        case 57: // TERM' -> / TERM
+        case 57: // [Accion 7] TERM' -> / TERM (push '/' en POper)
             Expresiones::recibirOperador(estadoSemantico, "/");
             break;
-        case 58: // TERM' -> % TERM
+        case 58: // [Accion 7] TERM' -> % TERM (push '%' en POper)
             Expresiones::recibirOperador(estadoSemantico, "%");
             break;
 
-        case 60: // FACT -> id
+        case 60: // [Accion 1] FACT -> id (push operando en PilaO y tipo en PTipos)
             // El identificador se consulta en la tabla de simbolos y se
             // apilan su representacion de memoria y su tipo.
             Expresiones::apilarIdentificador(
@@ -628,7 +621,7 @@ void Parser::ejecutarAccionDeProduccion(int numeroProduccion) {
                 tokenActual.lexema
             );
             break;
-        case 61: // FACT -> cteentera
+        case 61: // [Accion 1] FACT -> cteentera (push literal en PilaO y tipo en PTipos)
             if (constanteActiva) {
                 // Durante una constante el literal no va a PilaO: se guarda
                 // como valor pendiente para declararConstante().
@@ -641,8 +634,8 @@ void Parser::ejecutarAccionDeProduccion(int numeroProduccion) {
                 TipoDato::ENTERO
             );
             break;
-        case 62: // FACT -> ctereal
-        case 63: // FACT -> ctenotacion
+        case 62: // [Accion 1] FACT -> ctereal
+        case 63: // [Accion 1] FACT -> ctenotacion
             if (constanteActiva) {
                 // Las dos formas representan un valor REAL: decimal o
                 // notacion cientifica.
@@ -655,7 +648,7 @@ void Parser::ejecutarAccionDeProduccion(int numeroProduccion) {
                 TipoDato::REAL
             );
             break;
-        case 64: // FACT -> ctecaracter
+        case 64: // [Accion 1] FACT -> ctecaracter
             if (constanteActiva) {
                 // Se conserva el lexema completo, incluidas las comillas,
                 // para que la validacion semantica pueda revisarlo.
@@ -668,7 +661,7 @@ void Parser::ejecutarAccionDeProduccion(int numeroProduccion) {
                 TipoDato::CARACTER
             );
             break;
-        case 65: // FACT -> ctestring
+        case 65: // [Accion 1] FACT -> ctestring
             if (constanteActiva) {
                 // La cadena tambien se conserva textual para la tabla visual.
                 valorConstantePendiente = tokenActual.lexema;
@@ -680,26 +673,26 @@ void Parser::ejecutarAccionDeProduccion(int numeroProduccion) {
                 TipoDato::CADENA
             );
             break;
-        case 66: // FACT -> ( EXPR )
+        case 66: // [Accion 5] FACT -> ( EXPR ) (push marca '(' en POper)
             // La marca '(' evita reducir operadores de fuera del parentesis.
             Expresiones::abrirParentesis(estadoSemantico);
             ++parentesisDeExpresionAbiertos;
             break;
 
-        case 36: // EXPR' -> epsilon
+        case 36: // [Accion 18] EXPR' -> epsilon (reducir '||')
             // Al terminar EXPR ya no quedan operadores OR pendientes.
             reducirOperadoresConPrecedenciaMinima(1);
             break;
-        case 39: // EXPR2' -> epsilon
+        case 39: // [Accion 16] EXPR2' -> epsilon (reducir '&&')
             reducirOperadoresConPrecedenciaMinima(2);
             break;
-        case 44: // EXPR4' -> epsilon
+        case 44: // [Accion 12] EXPR4' -> epsilon (reducir relacionales, res BOOLEANO)
             reducirOperadoresConPrecedenciaMinima(3);
             break;
-        case 54: // EXPR5' -> epsilon
+        case 54: // [Accion 10] EXPR5' -> epsilon (reducir '+' y '-')
             reducirOperadoresConPrecedenciaMinima(4);
             break;
-        case 59: // TERM' -> epsilon
+        case 59: // [Accion 8] TERM' -> epsilon (reducir '*', '/' y '%')
             reducirOperadoresConPrecedenciaMinima(5);
             break;
         default:
@@ -770,7 +763,7 @@ void Parser::ejecutarAccionDeMatch(int terminalEsperado) {
         );
     }
 
-    // Cierre de un parentesis que fue abierto por FACT -> ( EXPR ).
+    // [Accion 6] Cierre de un parentesis que fue abierto por FACT -> ( EXPR ).
     if (terminalEsperado == PAREN_CIERRA &&
         parentesisDeExpresionAbiertos > 0) {
         Expresiones::cerrarParentesis(estadoSemantico);
@@ -904,6 +897,9 @@ void Parser::reducirOperadoresConPrecedenciaMinima(
         const std::string operador = codigoAOperador(codOp);
 
         if (operador == "!" || operador == "NEG") {
+            // [Acciones 3, 4 y 14] Reduccion unaria:
+            // 'NEG' valida tipo numerico (Accion 3) o lanza error en char/string (Accion 4);
+            // '!' valida tipo booleano y genera cuádruplo NOT (Accion 14).
             GeneracionCodigo::reducirOperacionUnaria(
                 estadoSemantico,
                 operador

@@ -1,7 +1,6 @@
 #include "SemanticWindow.h"
 
 #include "BytecodeVM.h"
-#include "SemanticAnalysis.h"
 #include "SemanticParser.h"
 
 #include <QCoreApplication>

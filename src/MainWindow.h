@@ -10,7 +10,6 @@
 #include <QString>
 #include "Lexer.h"
 #include "Parser.h"
-#include "SemanticAnalysis.h"
 
 class SemanticWindow;
 class MainWindow : public QMainWindow {

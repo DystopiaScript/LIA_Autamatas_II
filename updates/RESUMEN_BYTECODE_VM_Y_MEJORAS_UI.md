@@ -15,10 +15,6 @@ En esta etapa se dejó únicamente el conjunto de estatutos requeridos para la e
 - **Control de flujo:** `if - then`, `if - then - else`, `while`, `do - dowhile`, `loop` y `break`.
 - **Entrada / Salida:** `input (...)` y `output (...)`.
 
-### Corrección conservada en `Parser.cpp`
-Al retirar `switch-case` y `for` de [`src/Lexer.cpp`](file:///c:/Users/jashe/Desktop/Lia_Automata_II/src/Lexer.cpp), [`src/Parser.h`](file:///c:/Users/jashe/Desktop/Lia_Automata_II/src/Parser.h), [`src/Parser.cpp`](file:///c:/Users/jashe/Desktop/Lia_Automata_II/src/Parser.cpp), [`src/SemanticParser.h`](file:///c:/Users/jashe/Desktop/Lia_Automata_II/src/SemanticParser.h) y [`src/SemanticParser.cpp`](file:///c:/Users/jashe/Desktop/Lia_Automata_II/src/SemanticParser.cpp) (manteniendo la matriz predictiva de $29 \times 45$ y 68 producciones), se conservaron dos correcciones clave en [`src/Parser.cpp`](file:///c:/Users/jashe/Desktop/Lia_Automata_II/src/Parser.cpp):
-- En `case 24` (`EST_WHILE`), guardar `estadoSemantico.CONT` en `PSaltos` antes de evaluar la condición.
-- El registro de bloques abiertos (`bloquesAbiertos`: `BLOQUE_CLASS`, `BLOQUE_IF`, `BLOQUE_WHILE`, `BLOQUE_LOOP`) para que la llave de cierre `}` de un `if` interno no cierre por error un `while` o `loop` que lo contiene.
 
 ---
 

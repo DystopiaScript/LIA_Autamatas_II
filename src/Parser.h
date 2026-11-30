@@ -278,6 +278,7 @@ public:
      */
     bool esCorrecto() const;
 
+    // ========== [SEMANTICA] RESULTADOS DE LA FASE SEMANTICA ==========
     /**
      * @brief Indica si las acciones semánticas terminaron sin errores.
      */
@@ -360,9 +361,13 @@ private:
      */
     std::string esperadosDe(int codigoNoTerminal) const;
 
-    // ------------------------------------------------------------------
+    // =====================================================================
+    // [SEMANTICA] METODOS PUENTE ENTRE EL DRIVER LL(1) Y SemanticParser
+    // =====================================================================
     // Puente entre las producciones LL(1) y las acciones semánticas.
-    // ------------------------------------------------------------------
+    // =====================================================================
+    // [SEMANTICA] METODOS PUENTE ENTRE EL DRIVER LL(1) Y SemanticParser
+    // =====================================================================
     /**
      * Ejecuta la accion asociada a una produccion de la gramatica.
      *
