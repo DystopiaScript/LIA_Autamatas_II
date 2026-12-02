@@ -45,6 +45,7 @@ public:
 
 private slots:
     void onToggleModoNumerico(bool checked);
+    void onToggleCuadruplosNumerico(bool checked);
     void onExportarBytecode();
     void onEjecutarBytecode();
 
@@ -60,15 +61,18 @@ private:
     QWidget* crearTablasPilas(
         const SemanticAnalysisResult& resultado
     );
-    QTableWidget* crearTablaCuadruplos(
+    QWidget* crearTablaCuadruplos(
         const SemanticAnalysisResult& resultado
     );
 
     void reconstruirColumnasPilas(bool modoNumerico);
+    void poblarTablaCuadruplos(bool modoNumerico);
 
     SemanticAnalysisResult m_resultado;
     QWidget* m_contenedorColumnasPilas = nullptr;
     QCheckBox* m_chkModoNumerico = nullptr;
+    QTableWidget* m_tablaCuadruplos = nullptr;
+    QCheckBox* m_chkCuadruplosNumericos = nullptr;
 };
 
 #endif // SEMANTIC_WINDOW_H

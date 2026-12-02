@@ -1317,6 +1317,8 @@ namespace ControlFlujo {
 // backpatching completa posteriormente el campo RES con la instruccion real.
 // --------------------------------------------------------------------------
 
+// [ESTATUTO: IF-THEN / IF-THEN-ELSE]
+// Registra gotofalso pendiente al evaluar la condicion del IF.
 void iniciarIf(EstadoSemantico& estado) {
     if (estado.PilaO.empty() || estado.PTipos.empty()) {
         throw std::logic_error(
@@ -1399,6 +1401,8 @@ void finalizarIf(EstadoSemantico& estado) {
     }
 }
 
+// [ESTATUTO: WHILE]
+// Valida condicion booleana y genera gotofalso pendiente para salir del ciclo.
 void iniciarWhile(EstadoSemantico& estado){
     if (estado.PilaO.empty() || estado.PTipos.empty()) {
         throw std::logic_error(
@@ -1465,6 +1469,8 @@ void finalizarWhile(EstadoSemantico& estado){
     );
 }
 
+// [ESTATUTO: DO-WHILE]
+// Guarda en PSaltos la direccion CONT donde inicia el cuerpo del do-while.
 void iniciarDoWhile(EstadoSemantico& estado){
     int indice = estado.CONT;
     estado.PSaltos.push(indice);
@@ -1525,6 +1531,8 @@ void finalizarDoWhile(EstadoSemantico& estado){
     );
 }
 
+// [ESTATUTO: LOOP]
+// Guarda en PSaltos la direccion CONT de inicio del ciclo infinito.
 void iniciarLoop(EstadoSemantico& estado){
     const int indice = estado.CONT;
     estado.PSaltos.push(indice);
@@ -1564,6 +1572,8 @@ void finalizarLoop(EstadoSemantico& estado){
     );
 }
 
+// [ESTATUTO: BREAK]
+// Emite un salto gotobreak pendiente y guarda su indice en PSaltos.
 int colocarBreak(EstadoSemantico& estado){
     const int indice = generarSalto(
         estado,

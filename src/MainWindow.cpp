@@ -6,6 +6,7 @@
 #include <QTextStream>
 #include <QFont>
 #include <QFileInfo>
+#include <QTextBlock>
 /**
  * @file MainWindow.cpp
  * @brief Implementación de la ventana principal
@@ -298,6 +299,7 @@ void MainWindow::onAnalizar() {
     actualizarPanelTokens(lexer->getHistorialVisual());
     actualizarPanelSintaxis();
     actualizarPanelErrores(lexer->getErroresLexicos());
+    resaltarLineasConError();
 
     // La ventana semantica solo se abre cuando el lexer y la sintaxis fueron
     // correctos. El resultado semantico ya fue generado por el parser; aqui
@@ -475,10 +477,80 @@ void MainWindow::actualizarPanelSintaxis() {
 }
 
 void MainWindow::limpiarPaneles() {
-    // Limpiar todos los paneles de resultados
+    // Limpiar todos los paneles de resultados y resaltados de error
     panelTokens->clear();
     panelSintaxis->clear();
     panelErrores->clear();
+    editorTexto->setExtraSelections({});
+}
+
+void MainWindow::resaltarLineasConError() {
+    QList<QTextEdit::ExtraSelection> selecciones;
+    int primeraLineaError = -1;
+
+    auto agregarSubrayado = [&](int linea, int columna, int longitud) {
+        if (linea <= 0) return;
+        QTextBlock bloque = editorTexto->document()->findBlockByLineNumber(linea - 1);
+        if (!bloque.isValid()) return;
+
+        if (primeraLineaError == -1) {
+            primeraLineaError = linea;
+        }
+
+        const QString textoLinea = bloque.text();
+        const int inicioBloque = bloque.position();
+        int inicioOffset = 0;
+        int finOffset = textoLinea.length();
+
+        if (columna > 0 && (columna - 1) < textoLinea.length() && longitud > 0) {
+            inicioOffset = columna - 1;
+            finOffset = qMin(inicioOffset + longitud, textoLinea.length());
+        } else {
+            while (inicioOffset < finOffset && textoLinea[inicioOffset].isSpace()) {
+                ++inicioOffset;
+            }
+            while (finOffset > inicioOffset && textoLinea[finOffset - 1].isSpace()) {
+                --finOffset;
+            }
+        }
+
+        QTextEdit::ExtraSelection sel;
+        sel.format.setUnderlineStyle(QTextCharFormat::SingleUnderline);
+        sel.format.setUnderlineColor(QColor(255, 75, 75));
+
+        QTextCursor cursor(editorTexto->document());
+        if (finOffset > inicioOffset) {
+            cursor.setPosition(inicioBloque + inicioOffset);
+            cursor.setPosition(inicioBloque + finOffset, QTextCursor::KeepAnchor);
+        } else {
+            cursor.setPosition(inicioBloque);
+            cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+        }
+        sel.cursor = cursor;
+        selecciones.append(sel);
+    };
+
+    for (const Error& err : lexer->getErroresLexicos()) {
+        const int len = static_cast<int>(err.caracterProblematico.size());
+        agregarSubrayado(err.linea, err.columna, len);
+    }
+    for (const ErrorSintactico& err : parser->getErrores()) {
+        const int len = (err.encontrado.rfind("$", 0) == 0)
+            ? 0
+            : static_cast<int>(err.encontrado.size());
+        agregarSubrayado(err.linea, err.columna, len);
+    }
+
+    editorTexto->setExtraSelections(selecciones);
+
+    if (primeraLineaError > 0) {
+        QTextBlock bloque = editorTexto->document()->findBlockByLineNumber(primeraLineaError - 1);
+        if (bloque.isValid()) {
+            QTextCursor cursor(bloque);
+            editorTexto->setTextCursor(cursor);
+            editorTexto->ensureCursorVisible();
+        }
+    }
 }
 
 // FUNCIONES AUXILIARES

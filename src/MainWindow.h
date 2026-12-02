@@ -234,6 +234,11 @@ private:
     void actualizarPanelSintaxis();
 
     /**
+     * @brief Marca en rojo en el editor las líneas con errores léxicos o sintácticos.
+     */
+    void resaltarLineasConError();
+
+    /**
      * @brief Limpia todos los paneles de resultados
      * 
      * TODO: Implementar

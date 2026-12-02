@@ -232,6 +232,10 @@ void SemanticWindow::onToggleModoNumerico(bool checked) {
     reconstruirColumnasPilas(checked);
 }
 
+void SemanticWindow::onToggleCuadruplosNumerico(bool checked) {
+    poblarTablaCuadruplos(checked);
+}
+
 void SemanticWindow::onExportarBytecode() {
     if (!m_resultado.correcto) {
         QMessageBox::warning(this, "Exportar Bytecode", "No se puede exportar porque el análisis tiene errores.");
@@ -554,43 +558,70 @@ QTableWidget* SemanticWindow::crearTablaConstantes(
     return tabla;
 }
 
-QTableWidget* SemanticWindow::crearTablaCuadruplos(
+QWidget* SemanticWindow::crearTablaCuadruplos(
     const SemanticAnalysisResult& resultado
 ) {
-    auto* tabla = new QTableWidget(this);
-    tabla->setColumnCount(5);
-    tabla->setHorizontalHeaderLabels({
+    (void)resultado;
+    auto* panel = new QWidget(this);
+    auto* panelLayout = new QVBoxLayout(panel);
+    panelLayout->setContentsMargins(8, 8, 8, 8);
+    panelLayout->setSpacing(6);
+
+    auto* topBar = new QHBoxLayout();
+    auto* lblInfo = new QLabel("Cuádruplos generados durante la compilación", panel);
+    lblInfo->setStyleSheet("font-size: 9pt;");
+    topBar->addWidget(lblInfo);
+    topBar->addStretch();
+
+    m_chkCuadruplosNumericos = new QCheckBox("Mostrar códigos numéricos internos", panel);
+    m_chkCuadruplosNumericos->setChecked(false);
+    connect(
+        m_chkCuadruplosNumericos,
+        &QCheckBox::toggled,
+        this,
+        &SemanticWindow::onToggleCuadruplosNumerico
+    );
+    topBar->addWidget(m_chkCuadruplosNumericos);
+    panelLayout->addLayout(topBar);
+
+    m_tablaCuadruplos = new QTableWidget(panel);
+    m_tablaCuadruplos->setColumnCount(5);
+    m_tablaCuadruplos->setHorizontalHeaderLabels({
         "CONT",
         "COPER",
         "OP1",
         "OP2",
         "RESULTADO"
     });
-    tabla->setRowCount(
-        static_cast<int>(resultado.estado.cuadruplos.size())
-    );
+    panelLayout->addWidget(m_tablaCuadruplos, 1);
 
-    for (int fila = 0;
-         fila < static_cast<int>(resultado.estado.cuadruplos.size());
-         ++fila) {
-        const auto& cuadruplo = resultado.estado.cuadruplos[fila];
-        tabla->setItem(fila, 0, celda(QString::number(fila + 1)));
-        tabla->setItem(fila, 1, celda(
-            QString::fromStdString(cuadruplo.coper)
-        ));
-        tabla->setItem(fila, 2, celda(
-            QString::fromStdString(cuadruplo.op1)
-        ));
-        tabla->setItem(fila, 3, celda(
-            QString::fromStdString(cuadruplo.op2)
-        ));
-        tabla->setItem(fila, 4, celda(
-            QString::fromStdString(cuadruplo.res)
-        ));
+    poblarTablaCuadruplos(false);
+    return panel;
+}
+
+void SemanticWindow::poblarTablaCuadruplos(bool modoNumerico) {
+    if (!m_tablaCuadruplos) return;
+
+    const auto& cuadruplos = m_resultado.estado.cuadruplos;
+    m_tablaCuadruplos->setRowCount(static_cast<int>(cuadruplos.size()));
+
+    for (int fila = 0; fila < static_cast<int>(cuadruplos.size()); ++fila) {
+        const auto& c = cuadruplos[fila];
+        m_tablaCuadruplos->setItem(fila, 0, celda(QString::number(fila + 1)));
+        if (modoNumerico) {
+            m_tablaCuadruplos->setItem(fila, 1, celda(QString::number(c.coperNum)));
+            m_tablaCuadruplos->setItem(fila, 2, celda(QString::number(c.op1Num)));
+            m_tablaCuadruplos->setItem(fila, 3, celda(QString::number(c.op2Num)));
+            m_tablaCuadruplos->setItem(fila, 4, celda(QString::number(c.resNum)));
+        } else {
+            m_tablaCuadruplos->setItem(fila, 1, celda(QString::fromStdString(c.coper)));
+            m_tablaCuadruplos->setItem(fila, 2, celda(QString::fromStdString(c.op1)));
+            m_tablaCuadruplos->setItem(fila, 3, celda(QString::fromStdString(c.op2)));
+            m_tablaCuadruplos->setItem(fila, 4, celda(QString::fromStdString(c.res)));
+        }
     }
 
-    prepararTabla(tabla);
-    return tabla;
+    prepararTabla(m_tablaCuadruplos);
 }
 
 QWidget* SemanticWindow::crearTablasPilas(

@@ -19,7 +19,7 @@
  * @file Parser.cpp
  * @brief Implementación del Analizador Sintáctico Predictivo de LIA
  *
- * DATOS (ya verificados contra el diseño en Excel):
+ * DATOS:
  *  - MATRIZ_PREDICTIVA  29x45
  *  - PRODUCCIONES       68x10 (longitud + hasta 9 símbolos)
  *  - RESERVADA_A_CODIGO (17 palabras reservadas de la gramática)
@@ -83,77 +83,142 @@ const int Parser::MATRIZ_PREDICTIVA[NUM_NO_TERMINALES][NUM_TERMINALES] = {
 // El driver los inserta a la pila EN ORDEN INVERSO (del último al primero)
 // ============================================================================
 const int Parser::PRODUCCIONES[NUM_PRODUCCIONES][MAX_LADO_DERECHO + 1] = {
-/* 1 PROGRAM -> class ( id ) { DECLARA ESTATUTOS } */ {8, 200,119,101,120,129,  2,  5,130},
-/* 2 DECLARA -> def id LID : TIPO ; DECLARA        */ {7, 201,101,  3,131,  4,123,  2,  0},
-/* 3 DECLARA -> epsilon                            */ {0,  -1,  0,  0,  0,  0,  0,  0,  0},
-/* 4 LID -> , id LID                               */ {3, 124,101,  3,  0,  0,  0,  0,  0},
-/* 5 LID -> epsilon                                */ {0,  -1,  0,  0,  0,  0,  0,  0,  0},
-/* 6 TIPO -> int                                   */ {1, 202,  0,  0,  0,  0,  0,  0,  0},
-/* 7 TIPO -> float                                 */ {1, 203,  0,  0,  0,  0,  0,  0,  0},
-/* 8 TIPO -> char                                  */ {1, 204,  0,  0,  0,  0,  0,  0,  0},
-/* 9 TIPO -> bool                                  */ {1, 205,  0,  0,  0,  0,  0,  0,  0},
-/*10 TIPO -> string                                */ {1, 206,  0,  0,  0,  0,  0,  0,  0},
-/*11 ESTATUTOS -> EST_ASIG ESTATUTOS               */ {2,   6,  5,  0,  0,  0,  0,  0,  0},
-/*12 ESTATUTOS -> EST_IF ESTATUTOS                 */ {2,   7,  5,  0,  0,  0,  0,  0,  0},
-/*13 ESTATUTOS -> EST_WHILE ESTATUTOS              */ {2,   9,  5,  0,  0,  0,  0,  0,  0},
-/*14 ESTATUTOS -> EST_DO ESTATUTOS                 */ {2,  10,  5,  0,  0,  0,  0,  0,  0},
-/*15 ESTATUTOS -> EST_READ ESTATUTOS               */ {2,  15,  5,  0,  0,  0,  0,  0,  0},
-/*16 ESTATUTOS -> EST_WRITE ESTATUTOS              */ {2,  13,  5,  0,  0,  0,  0,  0,  0},
-/*17 ESTATUTOS -> EST_LOOP ESTATUTOS               */ {2,  11,  5,  0,  0,  0,  0,  0,  0},
-/*18 ESTATUTOS -> EST_BREAK ESTATUTOS              */ {2,  12,  5,  0,  0,  0,  0,  0,  0},
-/*19 ESTATUTOS -> epsilon                          */ {0,  -1,  0,  0,  0,  0,  0,  0,  0},
-/*20 EST_ASIG -> id = EXPR ;                       */ {4, 101,109, 17,123,  0,  0,  0,  0},
-/*21 EST_IF -> if ( EXPR ) then { ESTATUTOS SINO }  */ {9, 207,119, 17,120,217,129,  5,  8,130},
-/*22 SINO -> else ESTATUTOS                        */ {2, 208,  5,  0,  0,  0,  0,  0,  0},
-/*23 SINO -> epsilon                               */ {0,  -1,  0,  0,  0,  0,  0,  0,  0},
-/*24 EST_WHILE -> while ( EXPR ) { ESTATUTOS }     */ {7, 209,119, 17,120,129,  5,130,  0},
-/*25 EST_DO -> do ESTATUTOS dowhile ( EXPR ) ;     */ {7, 210,  5,211,119, 17,120,123,  0},
-/*26 EST_LOOP -> loop { ESTATUTOS }                */ {4, 212,129,  5,130,  0,  0,  0,  0},
-/*27 EST_BREAK -> break ;                          */ {2, 213,123,  0,  0,  0,  0,  0,  0},
-/*28 EST_WRITE -> output ( EXPR LEXPR ) ;          */ {6, 215,119, 17, 14,120,123,  0,  0},
-/*29 LEXPR -> , EXPR LEXPR                         */ {3, 124, 17, 14,  0,  0,  0,  0,  0},
-/*30 LEXPR -> epsilon                              */ {0,  -1,  0,  0,  0,  0,  0,  0,  0},
-/*31 EST_READ -> input ( id LIDR ) ;               */ {6, 214,119,101, 16,120,123,  0,  0},
-/*32 LIDR -> , id LIDR                             */ {3, 124,101, 16,  0,  0,  0,  0,  0},
-/*33 LIDR -> epsilon                               */ {0,  -1,  0,  0,  0,  0,  0,  0,  0},
-/*34 EXPR -> EXPR2 EXPR'                           */ {2,  19, 18,  0,  0,  0,  0,  0,  0},
-/*35 EXPR' -> || EXPR                              */ {2, 118, 17,  0,  0,  0,  0,  0,  0},
-/*36 EXPR' -> epsilon                              */ {0,  -1,  0,  0,  0,  0,  0,  0,  0},
-/*37 EXPR2 -> EXPR3 EXPR2'                         */ {2,  21, 20,  0,  0,  0,  0,  0,  0},
-/*38 EXPR2' -> && EXPR2                            */ {2, 117, 19,  0,  0,  0,  0,  0,  0},
-/*39 EXPR2' -> epsilon                             */ {0,  -1,  0,  0,  0,  0,  0,  0,  0},
-/*40 EXPR3 -> ! EXPR4                              */ {2, 116, 22,  0,  0,  0,  0,  0,  0},
-/*41 EXPR3 -> EXPR4                                */ {1,  22,  0,  0,  0,  0,  0,  0,  0},
-/*42 EXPR4 -> EXPR5 EXPR4'                         */ {2,  25, 23,  0,  0,  0,  0,  0,  0},
-/*43 EXPR4' -> OPREL EXPR5                         */ {2,  24, 25,  0,  0,  0,  0,  0,  0},
-/*44 EXPR4' -> epsilon                             */ {0,  -1,  0,  0,  0,  0,  0,  0,  0},
-/*45 OPREL -> ==                                   */ {1, 110,  0,  0,  0,  0,  0,  0,  0},
-/*46 OPREL -> !=                                   */ {1, 115,  0,  0,  0,  0,  0,  0,  0},
-/*47 OPREL -> <                                    */ {1, 111,  0,  0,  0,  0,  0,  0,  0},
-/*48 OPREL -> <=                                   */ {1, 112,  0,  0,  0,  0,  0,  0,  0},
-/*49 OPREL -> >                                    */ {1, 113,  0,  0,  0,  0,  0,  0,  0},
-/*50 OPREL -> >=                                   */ {1, 114,  0,  0,  0,  0,  0,  0,  0},
-/*51 EXPR5 -> TERM EXPR5'                          */ {2,  27, 26,  0,  0,  0,  0,  0,  0},
-/*52 EXPR5' -> + EXPR5                             */ {2, 105, 25,  0,  0,  0,  0,  0,  0},
-/*53 EXPR5' -> - EXPR5                             */ {2, 106, 25,  0,  0,  0,  0,  0,  0},
-/*54 EXPR5' -> epsilon                             */ {0,  -1,  0,  0,  0,  0,  0,  0,  0},
-/*55 TERM -> FACT TERM'                            */ {2,  29, 28,  0,  0,  0,  0,  0,  0},
-/*56 TERM' -> * TERM                               */ {2, 107, 27,  0,  0,  0,  0,  0,  0},
-/*57 TERM' -> / TERM                               */ {2, 108, 27,  0,  0,  0,  0,  0,  0},
-/*58 TERM' -> % TERM                               */ {2, 128, 27,  0,  0,  0,  0,  0,  0},
-/*59 TERM' -> epsilon                              */ {0,  -1,  0,  0,  0,  0,  0,  0,  0},
-/*60 FACT -> id                                    */ {1, 101,  0,  0,  0,  0,  0,  0,  0},
-/*61 FACT -> cteentera                             */ {1, 102,  0,  0,  0,  0,  0,  0,  0},
-/*62 FACT -> ctereal                               */ {1, 103,  0,  0,  0,  0,  0,  0,  0},
-/*63 FACT -> ctenotacion                           */ {1, 104,  0,  0,  0,  0,  0,  0,  0},
-/*64 FACT -> ctecaracter                           */ {1, 125,  0,  0,  0,  0,  0,  0,  0},
-/*65 FACT -> ctestring                             */ {1, 126,  0,  0,  0,  0,  0,  0,  0},
-/*66 FACT -> ( EXPR )                              */ {3, 119, 17,120,  0,  0,  0,  0,  0},
-// La constante se limita inicialmente a un FACT literal. La forma:
-//     const PI : real = 3.1416;
-// se registra cuando se hace match con ';'.
-/*67 DECLARA -> const id : TIPO = FACT ; DECLARA   */ {8, 216,101,131, 4,109, 29,123,  2},
-/*68 EXPR3 -> - EXPR4                           */ {2, 106, 22,  0,  0,  0,  0,  0,  0},
+/* 1 PROGRAM -> class ( id ) { DECLARA ESTATUTOS } */
+    {8, 200,119,101,120,129,  2,  5,130,  0,  0,  0,  0,  0},
+/* 2 DECLARA -> def [INI] id [ID] LID : TIPO [TIPO] ; DECLARA */
+    {10, 201, ACC_DEF_INICIAR, 101, ACC_DEF_ID, 3, 131, 4, ACC_DEF_TIPO, 123, 2, 0, 0, 0},
+/* 3 DECLARA -> epsilon */
+    {0,  -1,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/* 4 LID -> , id [ID] LID */
+    {4, 124, 101, ACC_DEF_ID, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+/* 5 LID -> epsilon */
+    {0,  -1,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/* 6 TIPO -> int */
+    {1, 202,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/* 7 TIPO -> float */
+    {1, 203,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/* 8 TIPO -> char */
+    {1, 204,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/* 9 TIPO -> bool */
+    {1, 205,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*10 TIPO -> string */
+    {1, 206,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*11 ESTATUTOS -> EST_ASIG ESTATUTOS */
+    {2,   6,  5,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*12 ESTATUTOS -> EST_IF ESTATUTOS */
+    {2,   7,  5,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*13 ESTATUTOS -> EST_WHILE ESTATUTOS */
+    {2,   9,  5,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*14 ESTATUTOS -> EST_DO ESTATUTOS */
+    {2,  10,  5,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*15 ESTATUTOS -> EST_READ ESTATUTOS */
+    {2,  15,  5,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*16 ESTATUTOS -> EST_WRITE ESTATUTOS */
+    {2,  13,  5,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*17 ESTATUTOS -> EST_LOOP ESTATUTOS */
+    {2,  11,  5,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*18 ESTATUTOS -> EST_BREAK ESTATUTOS */
+    {2,  12,  5,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*19 ESTATUTOS -> epsilon */
+    {0,  -1,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*20 EST_ASIG -> id [INI] = EXPR ; [FIN] */
+    {6, 101, ACC_ASIG_INI, 109, 17, 123, ACC_ASIG_FIN, 0, 0, 0, 0, 0, 0, 0},
+/*21 EST_IF -> if ( EXPR ) then [COND] { ESTATUTOS SINO } [FIN] */
+    {11, 207, 119, 17, 120, 217, ACC_IF_COND, 129, 5, 8, 130, ACC_IF_FIN, 0, 0},
+/*22 SINO -> else [ELSE] ESTATUTOS */
+    {3, 208, ACC_IF_ELSE, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+/*23 SINO -> epsilon */
+    {0,  -1,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*24 EST_WHILE -> [INI] while ( EXPR ) [COND] { ESTATUTOS } [FIN] */
+    {10, ACC_WHILE_INI, 209, 119, 17, 120, ACC_WHILE_COND, 129, 5, 130, ACC_WHILE_FIN, 0, 0, 0},
+/*25 EST_DO -> [INI] do ESTATUTOS dowhile ( EXPR ) ; [FIN] */
+    {9, ACC_DO_INI, 210, 5, 211, 119, 17, 120, 123, ACC_DO_FIN, 0, 0, 0, 0},
+/*26 EST_LOOP -> [INI] loop { ESTATUTOS } [FIN] */
+    {6, ACC_LOOP_INI, 212, 129, 5, 130, ACC_LOOP_FIN, 0, 0, 0, 0, 0, 0, 0},
+/*27 EST_BREAK -> break [BREAK] ; */
+    {3, 213, ACC_BREAK, 123, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+/*28 EST_WRITE -> output ( EXPR [OUT] LEXPR ) ; */
+    {7, 215, 119, 17, ACC_OUTPUT_EXPR, 14, 120, 123, 0, 0, 0, 0, 0, 0},
+/*29 LEXPR -> , EXPR [OUT] LEXPR */
+    {4, 124, 17, ACC_OUTPUT_EXPR, 14, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+/*30 LEXPR -> epsilon */
+    {0,  -1,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*31 EST_READ -> input ( id [IN] LIDR ) ; */
+    {7, 214, 119, 101, ACC_INPUT_ID, 16, 120, 123, 0, 0, 0, 0, 0, 0},
+/*32 LIDR -> , id [IN] LIDR */
+    {4, 124, 101, ACC_INPUT_ID, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+/*33 LIDR -> epsilon */
+    {0,  -1,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*34 EXPR -> EXPR2 EXPR' */
+    {2,  19, 18,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*35 EXPR' -> || [OP_BIN] EXPR */
+    {3, 118, ACC_OP_BIN, 17, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+/*36 EXPR' -> [RED_OR] (epsilon) */
+    {1, ACC_RED_OR, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+/*37 EXPR2 -> EXPR3 EXPR2' */
+    {2,  21, 20,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*38 EXPR2' -> && [OP_BIN] EXPR2 */
+    {3, 117, ACC_OP_BIN, 19, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+/*39 EXPR2' -> [RED_AND] (epsilon) */
+    {1, ACC_RED_AND, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+/*40 EXPR3 -> ! [OP_NOT] EXPR4 */
+    {3, 116, ACC_OP_NOT, 22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+/*41 EXPR3 -> EXPR4 */
+    {1,  22,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*42 EXPR4 -> EXPR5 EXPR4' */
+    {2,  25, 23,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*43 EXPR4' -> OPREL [OP_BIN] EXPR5 */
+    {3,  24, ACC_OP_BIN, 25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+/*44 EXPR4' -> [RED_REL] (epsilon) */
+    {1, ACC_RED_REL, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+/*45 OPREL -> == */
+    {1, 110,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*46 OPREL -> != */
+    {1, 115,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*47 OPREL -> < */
+    {1, 111,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*48 OPREL -> <= */
+    {1, 112,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*49 OPREL -> > */
+    {1, 113,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*50 OPREL -> >= */
+    {1, 114,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*51 EXPR5 -> TERM EXPR5' */
+    {2,  27, 26,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*52 EXPR5' -> + [OP_BIN] EXPR5 */
+    {3, 105, ACC_OP_BIN, 25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+/*53 EXPR5' -> - [OP_BIN] EXPR5 */
+    {3, 106, ACC_OP_BIN, 25, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+/*54 EXPR5' -> [RED_SUMA] (epsilon) */
+    {1, ACC_RED_SUMA, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+/*55 TERM -> FACT TERM' */
+    {2,  29, 28,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0,  0},
+/*56 TERM' -> * [OP_BIN] TERM */
+    {3, 107, ACC_OP_BIN, 27, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+/*57 TERM' -> / [OP_BIN] TERM */
+    {3, 108, ACC_OP_BIN, 27, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+/*58 TERM' -> % [OP_BIN] TERM */
+    {3, 128, ACC_OP_BIN, 27, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+/*59 TERM' -> [RED_MULT] (epsilon) */
+    {1, ACC_RED_MULT, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+/*60 FACT -> id [FACT_ID] */
+    {2, 101, ACC_FACT_ID, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+/*61 FACT -> cteentera [FACT_ENT] */
+    {2, 102, ACC_FACT_ENT, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+/*62 FACT -> ctereal [FACT_REAL] */
+    {2, 103, ACC_FACT_REAL, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+/*63 FACT -> ctenotacion [FACT_REAL] */
+    {2, 104, ACC_FACT_REAL, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+/*64 FACT -> ctecaracter [FACT_CHAR] */
+    {2, 125, ACC_FACT_CHAR, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+/*65 FACT -> ctestring [FACT_STR] */
+    {2, 126, ACC_FACT_STR, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+/*66 FACT -> ( [PAREN_ABRE] EXPR ) [PAREN_CIERRA] */
+    {5, 119, ACC_PAREN_ABRE, 17, 120, ACC_PAREN_CIERRA, 0, 0, 0, 0, 0, 0, 0, 0},
+/*67 DECLARA -> const id [ID] : TIPO [TIPO] = FACT [FIN] ; DECLARA */
+    {11, 216, 101, ACC_CONST_ID, 131, 4, ACC_CONST_TIPO, 109, 29, ACC_CONST_FIN, 123, 2, 0, 0},
+/*68 EXPR3 -> - [OP_NEG] EXPR4 */
+    {3, 106, ACC_OP_NEG, 22, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 };
 
 // ============================================================================
@@ -192,18 +257,7 @@ const std::map<std::string, int> Parser::RESERVADA_A_CODIGO = {
 Parser::Parser()
     : lexer(nullptr),
       sintaxisCorrecta(false),
-      semanticaCorrecta(true),
-      declaracionActiva(false),
-      constanteActiva(false),
-      asignacionActiva(false),
-      entradaPorIdentificadorActiva(false),
-      condicionIfPendiente(false),
-      elseIfPendiente(false),
-      whilePendiente(false),
-      condicionWhilePendiente(false),
-      doWhilePendiente(false),
-      condicionDoWhilePendiente(false),
-      parentesisDeExpresionAbiertos(0) {
+      semanticaCorrecta(true) {
     // Constructor por defecto
 }
 
@@ -243,6 +297,21 @@ bool Parser::Analiza() {
         int X = pila.top();             // símbolo del tope de la pila
         int a = codigoTokenActual();    // código del token actual (o $)
 
+        if (X >= 400 && X < 500) {
+            // ================= X ES ACCIÓN SEMÁNTICA =================
+            // Se ejecuta directamente cuando le toca salir de la pila.
+            registrarPaso("Accion semantica: " + nombreSimbolo(X));
+            try {
+                ejecutarAccionSemantica(X);
+            } catch (const std::exception& error) {
+                semanticaCorrecta = false;
+                erroresSemanticos.push_back(error.what());
+                registrarPaso("ERROR SEMANTICO: " + std::string(error.what()));
+            }
+            pila.pop();
+            continue;
+        }
+
         if (X >= 100) {
             // ================= X ES TERMINAL =================
             if (X == a && a == FIN_ENTRADA) {
@@ -253,23 +322,10 @@ bool Parser::Analiza() {
                 break;
 
             } else if (X == a) {
-                // CASO 2: MATCH -> sacar de la pila y PEDIR EL SIGUIENTE TOKEN
-                // al léxico (esto es el "Dame_un_token()" / "Va_token" de clase)
+                // CASO 2: MATCH -> guardar ultimoToken, sacar de la pila y pedir nuevo token
                 registrarPaso(nombreSimbolo(X) + " = '" + lexemaActual() +
                               "'. Match: sacar de la pila y pedir nuevo token");
-                // [SEMANTICA] Gancho 1 (Match): ejecutar accion que depende del terminal consumido.
-                try {
-                    ejecutarAccionDeMatch(X);
-                } catch (const std::exception& error) {
-                    // La sintaxis puede continuar aunque una accion
-                    // semantica falle; ambas fases deben reportarse por
-                    // separado al usuario.
-                    semanticaCorrecta = false;
-                    erroresSemanticos.push_back(error.what());
-                    registrarPaso(
-                        "ERROR SEMANTICO: " + std::string(error.what())
-                    );
-                }
+                ultimoToken = tokenActual;
                 pila.pop();
                 tokenActual = lexer->Dame_un_token();
                 if (!validarTokenLexico()) {
@@ -317,19 +373,8 @@ bool Parser::Analiza() {
 
             if (n != -1) {
                 // Aplicar la producción n: sacar X e insertar su lado
-                // derecho EN ORDEN INVERSO (el primer símbolo queda al tope)
+                // derecho EN ORDEN INVERSO (símbolos y acciones en su posición exacta)
                 int longitud = PRODUCCIONES[n - 1][0];
-
-                // [SEMANTICA] Gancho 2 (Produccion): ejecutar accion al elegir regla n.
-                try {
-                    ejecutarAccionDeProduccion(n);
-                } catch (const std::exception& error) {
-                    semanticaCorrecta = false;
-                    erroresSemanticos.push_back(error.what());
-                    registrarPaso(
-                        "ERROR SEMANTICO: " + std::string(error.what())
-                    );
-                }
 
                 if (longitud == 0) {
                     // Producción épsilon: solo se elimina X de la pila
@@ -389,31 +434,15 @@ void Parser::setLexer(Lexer* lex) {
 
 void Parser::reset() {
     sintaxisCorrecta = false;
-    tokenActual = Token();   // token vacío hasta pedir el primero
+    tokenActual = Token();
+    ultimoToken = Token();
     errores.clear();
     traza.clear();
     Semantica::reiniciarEstado(estadoSemantico);
     erroresSemanticos.clear();
     semanticaCorrecta = true;
-    declaracionActiva = false;
-    constanteActiva = false;
-    asignacionActiva = false;
-    entradaPorIdentificadorActiva = false;
-    condicionIfPendiente = false;
-    elseIfPendiente = false;
-    whilePendiente = false;
-    condicionWhilePendiente = false;
-    doWhilePendiente = false;
-    condicionDoWhilePendiente = false;
-    loopPendiente = false;
-    bloquesAbiertos.clear();
-    saltosWhile.clear();
-    saltosDoWhile.clear();
-    saltosLoop.clear();
-    parentesisDeExpresionAbiertos = 0;
     idConstantePendiente.clear();
     tipoConstantePendiente = Semantica::TipoDato::ERROR_SEMANTICO;
-    valorConstantePendiente.clear();
     // Vaciar la pila (std::stack no tiene clear())
     while (!pila.empty()) {
         pila.pop();
@@ -447,430 +476,184 @@ const std::vector<std::string>& Parser::getErroresSemanticos() const {
 }
 
 // ============================================================================
-// ACCIONES SEMANTICAS EMBEBIDAS EN EL DRIVER LL(1)
+// ACCIONES SEMANTICAS INTEGRADAS EN LAS PRODUCCIONES LL(1)
 //
-// La tabla sintactica sigue tomando todas las decisiones. Estas funciones
-// solamente agregan el efecto semantico que corresponde a cada produccion:
-// apilar operandos, guardar operadores, reducir expresiones y cerrar
-// declaraciones/asignaciones.
+// Cada accion (401..436) esta insertada directamente en PRODUCCIONES[] y se
+// ejecuta en orden cuando sale de la pila sintactica en Analiza().
+//
+// Todas operan sobre `estadoSemantico` (SemanticParser.h), donde viven:
+//  - tablaSimbolos          : variables y constantes declaradas (id -> tipo, VRAM)
+//  - PilaO / PTipos         : pilas de operandos y sus tipos (para expresiones)
+//  - POper                  : pila de operadores pendientes (precedencia + '(')
+//  - PSaltos                : pila de saltos pendientes para backpatching (if/ciclos)
+//  - temporalesDisponibles  : pila AVAIL para reutilizar temporales ($T1, $T2...)
+//  - cuadruplos / CONT      : vector de cuadruplos generados y contador (inicia en 1)
 // ============================================================================
 
-/**
- * @brief Ejecuta las acciones semanticas colocadas alrededor de producciones.
- *
- * Las producciones epsilon son especialmente importantes: en la gramatica
- * LL(1) representan el momento en que termina un nivel de expresion. Por eso
- * las producciones 36, 39, 44, 54 y 59 disparan reducciones de POper.
- */
-void Parser::ejecutarAccionDeProduccion(int numeroProduccion) {
+void Parser::ejecutarAccionSemantica(int codigoAccion) {
+    // Abre el namespace Semantica para llamar directo a Declaraciones, Expresiones, ControlFlujo, etc.
     using namespace Semantica;
 
-    switch (numeroProduccion) {
-        case 2: // DECLARA -> def id LID : TIPO ;
-            // Se limpia la lista temporal antes de acumular los ids de esta
-            // declaracion. El tipo todavia no se conoce en este punto.
-            Declaraciones::iniciarDeclaracion(estadoSemantico);
-            declaracionActiva = true;
-            break;
+    // Convierte el ultimo token de tipo leido (int, float/real, char, bool, string) a TipoDato.
+    // Se reutiliza en ACC_DEF_TIPO y ACC_CONST_TIPO.
+    auto tokenATipoDato = [this]() -> TipoDato {
+        const int cod = codigoDelToken(ultimoToken);
+        if (cod == PR_INT) return TipoDato::ENTERO;
+        if (cod == PR_FLOAT) return TipoDato::REAL;
+        if (cod == PR_CHAR) return TipoDato::CARACTER;
+        if (cod == PR_BOOL) return TipoDato::BOOLEANO;
+        if (cod == PR_STRING) return TipoDato::CADENA;
+        return TipoDato::ERROR_SEMANTICO;
+    };
 
-        case 67: // DECLARA -> const id : TIPO = FACT ; DECLARA
-            // Se abre un contexto independiente. A diferencia de `def`, no
-            // se acumula una lista de ids: esta sintaxis declara una sola
-            // constante y exige que tenga un valor inicial.
-            constanteActiva = true;
-            declaracionActiva = false;
-            idConstantePendiente.clear();
-            tipoConstantePendiente =
-                TipoDato::ERROR_SEMANTICO;
-            valorConstantePendiente.clear();
+    switch (codigoAccion) {
+        // --- 1. Declaraciones (def / const): actualizan tablaSimbolos ---
+        case ACC_DEF_INICIAR:
+            Declaraciones::iniciarDeclaracion(estadoSemantico); // Limpia lista temporal de ids
             break;
-
-        case 20: // EST_ASIG -> id = EXPR ;
-            // El token actual es el id destino porque la produccion se
-            // selecciona antes de hacer match con dicho terminal.
-            VerificacionSemantica::iniciarAsignacion(
+        case ACC_DEF_ID:
+            Declaraciones::acumularIdentificador(estadoSemantico, ultimoToken.lexema); // Guarda id leido
+            break;
+        case ACC_DEF_TIPO:
+            Declaraciones::declararVariables(estadoSemantico, tokenATipoDato()); // Registra ids en tablaSimbolos
+            break;
+        case ACC_CONST_ID:
+            idConstantePendiente = ultimoToken.lexema; // Guarda nombre de la constante
+            break;
+        case ACC_CONST_TIPO:
+            tipoConstantePendiente = tokenATipoDato(); // Guarda tipo de la constante
+            break;
+        case ACC_CONST_FIN: {
+            // FACT ya apilo el literal en PilaO y PTipos; lo extraemos para registrar la constante.
+            std::string valorLiteral;
+            if (!estadoSemantico.PilaO.empty()) {
+                const int codLit = estadoSemantico.PilaO.top();
+                estadoSemantico.PilaO.pop();
+                auto it = estadoSemantico.tablaLiterales.find(codLit);
+                valorLiteral = (it != estadoSemantico.tablaLiterales.end())
+                    ? it->second
+                    : std::to_string(codLit);
+            }
+            if (!estadoSemantico.PTipos.empty()) {
+                estadoSemantico.PTipos.pop();
+            }
+            Declaraciones::declararConstante(
                 estadoSemantico,
-                tokenActual.lexema
+                idConstantePendiente,
+                tipoConstantePendiente,
+                valorLiteral
             );
-            asignacionActiva = true;
+            idConstantePendiente.clear();
+            tipoConstantePendiente = TipoDato::ERROR_SEMANTICO;
+            break;
+        }
+
+        // --- 2. Asignacion: valida destino y emite cuadruplo '=' ---
+        case ACC_ASIG_INI:
+            VerificacionSemantica::iniciarAsignacion(estadoSemantico, ultimoToken.lexema); // Valida que exista y no sea const
+            break;
+        case ACC_ASIG_FIN:
+            Expresiones::finalizarAsignacion(estadoSemantico); // Saca resultado de PilaO/PTipos y emite cuadruplo '='
             break;
 
-        case 21: // EST_IF -> if ( EXPR ) then { ESTATUTOS SINO }
-            // La accion del diagrama se ejecuta al hacer match con THEN,
-            // cuando EXPR ya fue reducida y su resultado esta en las pilas.
-            condicionIfPendiente = true;
+        // --- 3. Control de flujo: usa PSaltos para backpatching y emite gotofalso / goto / gotoverdadero ---
+        case ACC_IF_COND:
+            ControlFlujo::iniciarIf(estadoSemantico); // Saca condicion de PilaO, emite gotofalso y guarda su indice en PSaltos
+            break;
+        case ACC_IF_ELSE:
+            ControlFlujo::iniciarElse(estadoSemantico); // Emite goto al fin del if y rellena el gotofalso pendiente
+            break;
+        case ACC_IF_FIN:
+            ControlFlujo::finalizarIf(estadoSemantico); // Rellena el salto pendiente en PSaltos con CONT actual
+            break;
+        case ACC_WHILE_INI:
+            estadoSemantico.PSaltos.push(estadoSemantico.CONT); // Guarda en PSaltos el inicio de la condicion
+            break;
+        case ACC_WHILE_COND:
+            ControlFlujo::iniciarWhile(estadoSemantico); // Emite gotofalso y apila su indice en PSaltos
+            break;
+        case ACC_WHILE_FIN:
+            ControlFlujo::finalizarWhile(estadoSemantico); // Emite goto al inicio y rellena gotofalso
+            ControlFlujo::completarBreak(estadoSemantico); // Rellena los gotobreak de PSaltos dentro del ciclo
+            break;
+        case ACC_DO_INI:
+            ControlFlujo::iniciarDoWhile(estadoSemantico); // Guarda en PSaltos el inicio del cuerpo
+            break;
+        case ACC_DO_FIN:
+            ControlFlujo::finalizarDoWhile(estadoSemantico); // Emite gotoverdadero al inicio guardado en PSaltos
+            ControlFlujo::completarBreak(estadoSemantico); // Rellena breaks pendientes del ciclo
+            break;
+        case ACC_LOOP_INI:
+            ControlFlujo::iniciarLoop(estadoSemantico); // Guarda en PSaltos el inicio del loop
+            break;
+        case ACC_LOOP_FIN:
+            ControlFlujo::finalizarLoop(estadoSemantico); // Emite goto incondicional al inicio
+            ControlFlujo::completarBreak(estadoSemantico); // Rellena breaks que rompen el loop
+            break;
+        case ACC_BREAK:
+            ControlFlujo::colocarBreak(estadoSemantico); // Emite gotobreak pendiente y guarda su indice en PSaltos
             break;
 
-        case 22: // SINO -> else ESTATUTOS
-            // El ELSE empieza despues del bloque THEN. Se salta su cuerpo
-            // cuando la condicion original fue verdadera.
-            Semantica::ControlFlujo::iniciarElse(estadoSemantico);
-            elseIfPendiente = true;
+        // --- 4. Entrada y salida: emiten cuadruplos input / output ---
+        case ACC_INPUT_ID:
+            EntradaSalida::generarEntrada(estadoSemantico, ultimoToken.lexema); // Emite cuadruplo input para la variable
             break;
-
-        case 23: // SINO -> epsilon
-            // Este punto cierra tanto IF-THEN como IF-THEN-ELSE: si no hubo
-            // ELSE queda el gotofalso; si hubo ELSE queda el goto final.
-            Semantica::ControlFlujo::finalizarIf(estadoSemantico);
-            break;
-        
-        case 24: // EST_WHILE -> while ( EXPR ) { ESTATUTOS } 
-            // Guarda el cuadruplo donde inicia la evaluacion de la condicion
-            estadoSemantico.PSaltos.push(estadoSemantico.CONT);
-            condicionWhilePendiente = true;
-            break;
-        
-        case 25: // EST_DO -> do ESTATUTOS dowhile ( EXPR ) ; 
-            //Ejecuta la primera accion guardando el salto 
-            //y poniendose a la espera del siguiente terminal 'dowhile'
-            Semantica::ControlFlujo::iniciarDoWhile(estadoSemantico);
-            saltosDoWhile.push_back(estadoSemantico.PSaltos.top());
-            doWhilePendiente = true;
-            break;
-
-        case 26: // EST_LOOP -> loop { ESTATUTOS }
-            //Guarda el salto y se pone a la espera de '}'
-            Semantica::ControlFlujo::iniciarLoop(estadoSemantico);
-            saltosLoop.push_back(estadoSemantico.PSaltos.top());
-            loopPendiente = true;
-            bloquesAbiertos.push_back(TipoBloque::BLOQUE_LOOP);
-            break;
-
-        case 27: // EST_BREAK -> break ;  
-            //Ejecuta la acción colocando el gotobreak
-            Semantica::ControlFlujo::colocarBreak(estadoSemantico);
-            break;
-
-        case 28: // output ( EXPR LEXPR ) ;
-            // Cada expresion se convierte en un cuadruplo de salida al
-            // terminar la expresion.
-            break;
-
-        case 29: // LEXPR -> , EXPR LEXPR
-            // La expresion anterior termina justo antes de la coma.
+        case ACC_OUTPUT_EXPR:
             if (!estadoSemantico.PilaO.empty()) {
-                const std::string resultado =
-                    Expresiones::obtenerResultado(estadoSemantico);
-                EntradaSalida::generarSalida(
-                    estadoSemantico,
-                    resultado
-                );
+                // Saca operando/tipo de PilaO/PTipos y emite cuadruplo output
+                const std::string res = Expresiones::obtenerResultado(estadoSemantico);
+                EntradaSalida::generarSalida(estadoSemantico, res);
             }
             break;
 
-        case 30: // LEXPR -> epsilon
-            // Cierra la ultima expresion de output antes de ')'.
-            if (!estadoSemantico.PilaO.empty()) {
-                const std::string resultado =
-                    Expresiones::obtenerResultado(estadoSemantico);
-                EntradaSalida::generarSalida(
-                    estadoSemantico,
-                    resultado
-                );
-            }
+        // --- 5. Expresiones (18 acciones del diagrama): usan PilaO, PTipos, POper y AVAIL -> cuadruplos ---
+        case ACC_FACT_ID: // [Accion 1] Apila direccion RAM en PilaO y tipo en PTipos
+            Expresiones::apilarIdentificador(estadoSemantico, ultimoToken.lexema);
             break;
-
-        case 31: // input ( id LIDR ) ;
-            // Cada identificador de la lista se convierte en un cuadruplo
-            // input y se marca como valor desconocido.
-            entradaPorIdentificadorActiva = true;
+        case ACC_FACT_ENT: // [Accion 1] Apila literal entero en PilaO y ENTERO en PTipos
+            Expresiones::apilarConstante(estadoSemantico, ultimoToken.lexema, TipoDato::ENTERO);
             break;
-
-        case 35: // [Accion 17] EXPR' -> || EXPR (push '||' en POper)
-            // OR tiene la precedencia logica mas baja.
-            Expresiones::recibirOperador(estadoSemantico, "||");
+        case ACC_FACT_REAL: // [Accion 1] Apila literal real en PilaO y REAL en PTipos
+            Expresiones::apilarConstante(estadoSemantico, ultimoToken.lexema, TipoDato::REAL);
             break;
-        case 38: // [Accion 15] EXPR2' -> && EXPR2 (push '&&' en POper)
-            Expresiones::recibirOperador(estadoSemantico, "&&");
+        case ACC_FACT_CHAR: // [Accion 1] Apila literal char en PilaO y CARACTER en PTipos
+            Expresiones::apilarConstante(estadoSemantico, ultimoToken.lexema, TipoDato::CARACTER);
             break;
-        case 40: // [Accion 13] EXPR3 -> ! EXPR4 (push '!' en POper)
-            // '!' se guarda antes de analizar el operando que le sigue.
-            Expresiones::recibirOperadorUnario(estadoSemantico, "!");
+        case ACC_FACT_STR: // [Accion 1] Apila literal string en PilaO y CADENA en PTipos
+            Expresiones::apilarConstante(estadoSemantico, ultimoToken.lexema, TipoDato::CADENA);
             break;
-        case 68: // [Accion 2] EXPR3 -> - EXPR4 (push 'NEG' en POper)
-            // '-' al inicio de un factor es negacion numerica, no resta.
+        case ACC_PAREN_ABRE: // [Accion 5] Mete marca '(' en POper (fondo falso)
+            Expresiones::abrirParentesis(estadoSemantico);
+            break;
+        case ACC_PAREN_CIERRA: // [Accion 6] Reduce operadores de POper hasta '(' y quita la marca
+            Expresiones::cerrarParentesis(estadoSemantico);
+            break;
+        case ACC_OP_NEG: // [Accion 2] Mete operador unario NEG en POper
             Expresiones::recibirOperadorUnario(estadoSemantico, "-");
             break;
-        case 43: // [Accion 11] EXPR4' -> OPREL EXPR5 (push relacional en POper)
-            Expresiones::recibirOperador(
-                estadoSemantico,
-                tokenActual.lexema
-            );
+        case ACC_OP_NOT: // [Accion 13] Mete operador unario '!' en POper
+            Expresiones::recibirOperadorUnario(estadoSemantico, "!");
             break;
-        case 52: // [Accion 9] EXPR5' -> + EXPR5 (push '+' en POper)
-            Expresiones::recibirOperador(estadoSemantico, "+");
+        case ACC_OP_BIN: // [Acciones 7, 9, 11, 15, 17] Mete operador binario en POper (si procede, reduce antes)
+            Expresiones::recibirOperador(estadoSemantico, ultimoToken.lexema);
             break;
-        case 53: // [Accion 9] EXPR5' -> - EXPR5 (push '-' en POper)
-            Expresiones::recibirOperador(estadoSemantico, "-");
-            break;
-        case 56: // [Accion 7] TERM' -> * TERM (push '*' en POper)
-            Expresiones::recibirOperador(estadoSemantico, "*");
-            break;
-        case 57: // [Accion 7] TERM' -> / TERM (push '/' en POper)
-            Expresiones::recibirOperador(estadoSemantico, "/");
-            break;
-        case 58: // [Accion 7] TERM' -> % TERM (push '%' en POper)
-            Expresiones::recibirOperador(estadoSemantico, "%");
-            break;
-
-        case 60: // [Accion 1] FACT -> id (push operando en PilaO y tipo en PTipos)
-            // El identificador se consulta en la tabla de simbolos y se
-            // apilan su representacion de memoria y su tipo.
-            Expresiones::apilarIdentificador(
-                estadoSemantico,
-                tokenActual.lexema
-            );
-            break;
-        case 61: // [Accion 1] FACT -> cteentera (push literal en PilaO y tipo en PTipos)
-            if (constanteActiva) {
-                // Durante una constante el literal no va a PilaO: se guarda
-                // como valor pendiente para declararConstante().
-                valorConstantePendiente = tokenActual.lexema;
-                break;
-            }
-            Expresiones::apilarConstante(
-                estadoSemantico,
-                tokenActual.lexema,
-                TipoDato::ENTERO
-            );
-            break;
-        case 62: // [Accion 1] FACT -> ctereal
-        case 63: // [Accion 1] FACT -> ctenotacion
-            if (constanteActiva) {
-                // Las dos formas representan un valor REAL: decimal o
-                // notacion cientifica.
-                valorConstantePendiente = tokenActual.lexema;
-                break;
-            }
-            Expresiones::apilarConstante(
-                estadoSemantico,
-                tokenActual.lexema,
-                TipoDato::REAL
-            );
-            break;
-        case 64: // [Accion 1] FACT -> ctecaracter
-            if (constanteActiva) {
-                // Se conserva el lexema completo, incluidas las comillas,
-                // para que la validacion semantica pueda revisarlo.
-                valorConstantePendiente = tokenActual.lexema;
-                break;
-            }
-            Expresiones::apilarConstante(
-                estadoSemantico,
-                tokenActual.lexema,
-                TipoDato::CARACTER
-            );
-            break;
-        case 65: // [Accion 1] FACT -> ctestring
-            if (constanteActiva) {
-                // La cadena tambien se conserva textual para la tabla visual.
-                valorConstantePendiente = tokenActual.lexema;
-                break;
-            }
-            Expresiones::apilarConstante(
-                estadoSemantico,
-                tokenActual.lexema,
-                TipoDato::CADENA
-            );
-            break;
-        case 66: // [Accion 5] FACT -> ( EXPR ) (push marca '(' en POper)
-            // La marca '(' evita reducir operadores de fuera del parentesis.
-            Expresiones::abrirParentesis(estadoSemantico);
-            ++parentesisDeExpresionAbiertos;
-            break;
-
-        case 36: // [Accion 18] EXPR' -> epsilon (reducir '||')
-            // Al terminar EXPR ya no quedan operadores OR pendientes.
+        case ACC_RED_OR: // [Accion 18] Saca de POper operadores con precedencia >= 1 y emite cuadruplos
             reducirOperadoresConPrecedenciaMinima(1);
             break;
-        case 39: // [Accion 16] EXPR2' -> epsilon (reducir '&&')
+        case ACC_RED_AND: // [Accion 16] Saca de POper operadores con precedencia >= 2 y emite cuadruplos
             reducirOperadoresConPrecedenciaMinima(2);
             break;
-        case 44: // [Accion 12] EXPR4' -> epsilon (reducir relacionales, res BOOLEANO)
+        case ACC_RED_REL: // [Accion 12] Saca de POper operadores con precedencia >= 3 y emite cuadruplos
             reducirOperadoresConPrecedenciaMinima(3);
             break;
-        case 54: // [Accion 10] EXPR5' -> epsilon (reducir '+' y '-')
+        case ACC_RED_SUMA: // [Accion 10] Saca de POper operadores con precedencia >= 4 y emite cuadruplos
             reducirOperadoresConPrecedenciaMinima(4);
             break;
-        case 59: // [Accion 8] TERM' -> epsilon (reducir '*', '/' y '%')
+        case ACC_RED_MULT: // [Accion 8 (+ 3, 4, 14)] Saca de POper operadores con precedencia >= 5 (incluye unarios)
             reducirOperadoresConPrecedenciaMinima(5);
             break;
         default:
-            // Las demas producciones son puramente sintacticas por ahora.
             break;
-    }
-}
-
-/**
- * @brief Ejecuta acciones que necesitan el token que acaba de hacer match.
- *
- * A diferencia de ejecutarAccionDeProduccion(), aqui tokenActual contiene
- * directamente el lexema reconocido por el lexer. Esto permite registrar
- * nombres de variables, tipos y destinos de entrada/salida.
- */
-void Parser::ejecutarAccionDeMatch(int terminalEsperado) {
-    using namespace Semantica;
-
-    // El identificador de una declaracion de variable se acumula antes de
-    // conocer el tipo. Para una constante se conserva por separado porque su
-    // produccion no utiliza LID.
-    if (constanteActiva && terminalEsperado == IDENTIFICADOR) {
-        idConstantePendiente = tokenActual.lexema;
-    } else if (declaracionActiva && terminalEsperado == IDENTIFICADOR) {
-        Declaraciones::acumularIdentificador(
-            estadoSemantico,
-            tokenActual.lexema
-        );
-    }
-
-    // El tipo cierra semanticamente la declaracion de variables. Todos los
-    // ids acumulados reciben este mismo tipo y una direccion logica distinta.
-    if (declaracionActiva &&
-        (terminalEsperado == PR_INT ||
-         terminalEsperado == PR_FLOAT ||
-         terminalEsperado == PR_CHAR ||
-         terminalEsperado == PR_BOOL ||
-         terminalEsperado == PR_STRING)) {
-        TipoDato tipo = TipoDato::ERROR_SEMANTICO;
-        if (terminalEsperado == PR_INT) tipo = TipoDato::ENTERO;
-        if (terminalEsperado == PR_FLOAT) tipo = TipoDato::REAL;
-        if (terminalEsperado == PR_CHAR) tipo = TipoDato::CARACTER;
-        if (terminalEsperado == PR_BOOL) tipo = TipoDato::BOOLEANO;
-        if (terminalEsperado == PR_STRING) tipo = TipoDato::CADENA;
-        Declaraciones::declararVariables(estadoSemantico, tipo);
-    } else if (constanteActiva &&
-               (terminalEsperado == PR_INT ||
-                terminalEsperado == PR_FLOAT ||
-                terminalEsperado == PR_CHAR ||
-                terminalEsperado == PR_BOOL ||
-                terminalEsperado == PR_STRING)) {
-        // En una constante el tipo se guarda, pero el registro se retrasa
-        // hasta ';' para que tambien exista el literal inicial.
-        if (terminalEsperado == PR_INT) tipoConstantePendiente = TipoDato::ENTERO;
-        if (terminalEsperado == PR_FLOAT) tipoConstantePendiente = TipoDato::REAL;
-        if (terminalEsperado == PR_CHAR) tipoConstantePendiente = TipoDato::CARACTER;
-        if (terminalEsperado == PR_BOOL) tipoConstantePendiente = TipoDato::BOOLEANO;
-        if (terminalEsperado == PR_STRING) tipoConstantePendiente = TipoDato::CADENA;
-    }
-
-    // EST_READ representa input(id, ...). Cada identificador reconocido
-    // genera su cuadruplo de entrada.
-    if (entradaPorIdentificadorActiva &&
-        terminalEsperado == IDENTIFICADOR) {
-        EntradaSalida::generarEntrada(
-            estadoSemantico,
-            tokenActual.lexema
-        );
-    }
-
-    // [Accion 6] Cierre de un parentesis que fue abierto por FACT -> ( EXPR ).
-    if (terminalEsperado == PAREN_CIERRA &&
-        parentesisDeExpresionAbiertos > 0) {
-        Expresiones::cerrarParentesis(estadoSemantico);
-        --parentesisDeExpresionAbiertos;
-    }
-
-    // En `if ( EXPR ) then`, EXPR ya fue reducida antes de hacer match con
-    // THEN. Este es el punto equivalente a la accion 1 del diagrama.
-    if (condicionIfPendiente &&
-        terminalEsperado == PR_THEN) {
-        Semantica::ControlFlujo::iniciarIf(estadoSemantico);
-        condicionIfPendiente = false;
-        bloquesAbiertos.push_back(TipoBloque::BLOQUE_IF);
-    }
-
-    //En 'while ( EXPR )', EXPR ya fue reducida antes de hacer match con {
-    //Equivale a la primera acción
-    if (condicionWhilePendiente &&
-        terminalEsperado == LLAVE_ABRE
-        ){
-        Semantica::ControlFlujo::iniciarWhile(estadoSemantico);
-        saltosWhile.push_back(estadoSemantico.PSaltos.top());
-        condicionWhilePendiente = false;
-        whilePendiente = true;
-        bloquesAbiertos.push_back(TipoBloque::BLOQUE_WHILE);
-    } else if (terminalEsperado == LLAVE_ABRE && bloquesAbiertos.empty()) {
-        // Llave de apertura de la clase principal
-        bloquesAbiertos.push_back(TipoBloque::BLOQUE_CLASS);
-    }
-
-    // Cierre de bloque con '}'
-    if (terminalEsperado == LLAVE_CIERRA && !bloquesAbiertos.empty()) {
-        TipoBloque bloqueCerrado = bloquesAbiertos.back();
-        bloquesAbiertos.pop_back();
-
-        if (bloqueCerrado == TipoBloque::BLOQUE_IF) {
-            if (elseIfPendiente) {
-                Semantica::ControlFlujo::finalizarIf(estadoSemantico);
-                elseIfPendiente = false;
-            }
-        } else if (bloqueCerrado == TipoBloque::BLOQUE_WHILE) {
-            Semantica::ControlFlujo::finalizarWhile(estadoSemantico);
-            Semantica::ControlFlujo::completarBreak(estadoSemantico);
-            if (!saltosWhile.empty()) saltosWhile.pop_back();
-            if (saltosWhile.empty()) whilePendiente = false;
-        } else if (bloqueCerrado == TipoBloque::BLOQUE_LOOP) {
-            Semantica::ControlFlujo::finalizarLoop(estadoSemantico);
-            Semantica::ControlFlujo::completarBreak(estadoSemantico);
-            if (!saltosLoop.empty()) saltosLoop.pop_back();
-            if (saltosLoop.empty()) loopPendiente = false;
-        }
-    }
-
-    //Una vez que ya se completo do ESTATUTOS dowhile
-    //Se prepara para comenzar a reducir la condición
-    if (doWhilePendiente && 
-        terminalEsperado == PR_DOWHILE)
-    {
-        condicionDoWhilePendiente=true;
-        doWhilePendiente = false;
-    }
-
-    //Reduce la condicón y genera el gotoverdadero
-    //y completa los gotobreak pendientes
-    //Se queda pendiente si aún faltan do-while's por completar
-    if (!doWhilePendiente &&
-        condicionDoWhilePendiente &&
-        terminalEsperado == PUNTO_COMA)
-    {
-        Semantica::ControlFlujo::finalizarDoWhile(estadoSemantico);
-        Semantica::ControlFlujo::completarBreak(estadoSemantico);
-        if (!saltosDoWhile.empty()) saltosDoWhile.pop_back();
-        if (saltosDoWhile.empty())
-        {
-            condicionDoWhilePendiente = false;
-        }
-    }
-    
-
-    // '=' no entra en POper. Solo termina el contexto de una asignacion.
-    // POper debe contener exclusivamente operadores de expresiones.
-    if (asignacionActiva && terminalEsperado == PUNTO_COMA) {
-        Expresiones::finalizarAsignacion(estadoSemantico);
-        asignacionActiva = false;
-    }
-
-    if (declaracionActiva && terminalEsperado == PUNTO_COMA) {
-        declaracionActiva = false;
-    }
-    if (constanteActiva && terminalEsperado == PUNTO_COMA) {
-        // Este es el punto de commit de la declaracion: todos los datos ya
-        // fueron reconocidos y declararConstante valida tipo, redeclaracion
-        // y valor antes de insertar el simbolo.
-        Declaraciones::declararConstante(
-            estadoSemantico,
-            idConstantePendiente,
-            tipoConstantePendiente,
-            valorConstantePendiente
-        );
-        constanteActiva = false;
-        idConstantePendiente.clear();
-        valorConstantePendiente.clear();
-        tipoConstantePendiente = TipoDato::ERROR_SEMANTICO;
-    }
-
-    if (entradaPorIdentificadorActiva && terminalEsperado == PUNTO_COMA) {
-        entradaPorIdentificadorActiva = false;
     }
 }
 
@@ -1100,6 +883,43 @@ std::string Parser::nombreSimbolo(int codigo) const {
         case 108: return "/";
         case 128: return "%";
         case FIN_ENTRADA: return "$";
+        // --- acciones semánticas (serie 400): solo uso visual en la traza/GUI, no afecta la ejecucion ---
+        case ACC_DEF_INICIAR:  return "ACC_DEF_INICIAR";
+        case ACC_DEF_ID:       return "ACC_DEF_ID";
+        case ACC_DEF_TIPO:     return "ACC_DEF_TIPO";
+        case ACC_CONST_ID:     return "ACC_CONST_ID";
+        case ACC_CONST_TIPO:   return "ACC_CONST_TIPO";
+        case ACC_CONST_FIN:    return "ACC_CONST_FIN";
+        case ACC_ASIG_INI:     return "ACC_ASIG_INI";
+        case ACC_ASIG_FIN:     return "ACC_ASIG_FIN";
+        case ACC_IF_COND:      return "ACC_IF_COND";
+        case ACC_IF_ELSE:      return "ACC_IF_ELSE";
+        case ACC_IF_FIN:       return "ACC_IF_FIN";
+        case ACC_WHILE_INI:    return "ACC_WHILE_INI";
+        case ACC_WHILE_COND:   return "ACC_WHILE_COND";
+        case ACC_WHILE_FIN:    return "ACC_WHILE_FIN";
+        case ACC_DO_INI:       return "ACC_DO_INI";
+        case ACC_DO_FIN:       return "ACC_DO_FIN";
+        case ACC_LOOP_INI:     return "ACC_LOOP_INI";
+        case ACC_LOOP_FIN:     return "ACC_LOOP_FIN";
+        case ACC_BREAK:        return "ACC_BREAK";
+        case ACC_INPUT_ID:     return "ACC_INPUT_ID";
+        case ACC_OUTPUT_EXPR:  return "ACC_OUTPUT_EXPR";
+        case ACC_FACT_ID:      return "ACC_FACT_ID";
+        case ACC_FACT_ENT:     return "ACC_FACT_ENT";
+        case ACC_FACT_REAL:    return "ACC_FACT_REAL";
+        case ACC_FACT_CHAR:    return "ACC_FACT_CHAR";
+        case ACC_FACT_STR:     return "ACC_FACT_STR";
+        case ACC_PAREN_ABRE:   return "ACC_PAREN_ABRE";
+        case ACC_PAREN_CIERRA: return "ACC_PAREN_CIERRA";
+        case ACC_OP_NEG:       return "ACC_OP_NEG";
+        case ACC_OP_NOT:       return "ACC_OP_NOT";
+        case ACC_OP_BIN:       return "ACC_OP_BIN";
+        case ACC_RED_OR:       return "ACC_RED_OR";
+        case ACC_RED_AND:      return "ACC_RED_AND";
+        case ACC_RED_REL:      return "ACC_RED_REL";
+        case ACC_RED_SUMA:     return "ACC_RED_SUMA";
+        case ACC_RED_MULT:     return "ACC_RED_MULT";
 
         default: return "?(" + std::to_string(codigo) + ")";
     }

@@ -511,6 +511,7 @@ int precedencia(const std::string& operador);
  */
 namespace ControlFlujo {
 
+// --- [ESTATUTO: IF-THEN / IF-THEN-ELSE] ---
 /**
  * Consume la condición de PilaO/PTipos y genera un gotofalso pendiente.
  * La condición debe ser de tipo BOOLEANO.
@@ -528,6 +529,7 @@ void iniciarElse(EstadoSemantico& estado);
  */
 void finalizarIf(EstadoSemantico& estado);
 
+// --- [ESTATUTO: WHILE] ---
 /**
  * Valida que la condición de POper y PTipos es booleana
  * y genera el gotofalso pendiente
@@ -540,6 +542,7 @@ void iniciarWhile(EstadoSemantico& estado);
  */
 void finalizarWhile(EstadoSemantico& estado);
 
+// --- [ESTATUTO: DO-WHILE] ---
 /**
  * Guarda CONT en PSaltos
  */
@@ -551,6 +554,7 @@ void iniciarDoWhile(EstadoSemantico& estado);
  */
 void finalizarDoWhile(EstadoSemantico& estado);
 
+// --- [ESTATUTO: LOOP] ---
 /**
  * Guarda CONT en PSaltos
  */
@@ -561,6 +565,7 @@ void iniciarLoop(EstadoSemantico& estado);
  */
 void finalizarLoop(EstadoSemantico& estado);
 
+// --- [ESTATUTO: BREAK] ---
 /**
  * Genera un gotobreak pendiente
  */
