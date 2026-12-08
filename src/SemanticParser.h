@@ -94,8 +94,11 @@ std::string resolverOperandoVisual(const EstadoSemantico& estado, int opNum);
 
 struct MetadataArreglo {
     bool esArreglo = false;
-    std::size_t cantidadElementos = 0;
-    TipoDato tipoElemento = TipoDato::ERROR_SEMANTICO;
+    int multiplicador = 0;
+    int suma = 0;
+    int numeroDimension = 1;
+    int size = 0;
+    Semantica::MetadataArreglo* nodoSiguiente = nullptr;
 };
 
 struct Simbolo {
@@ -105,7 +108,8 @@ struct Simbolo {
     // posicion logica que el compilador asigna dentro de la memoria virtual
     // del programa fuente para poder generar y leer cuadruplos.
     int direccionRAM = -1;
-    MetadataArreglo arreglo;
+    MetadataArreglo* apuntador = nullptr;
+    bool dimensionada = false;
     bool inicializada = false;
     bool esConstante = false;
     std::string valorConstante;
@@ -115,8 +119,17 @@ struct Simbolo {
     // en false porque el compilador no conoce la entrada futura.
     bool valorConocido = false;
     std::string valorActual;
+    int dimensionTotal = 0;
+    int totalElementos = 0;
+    int base = 0;
 };
 
+struct declaracionPendiente{
+    std::string id;
+    MetadataArreglo* apuntador = nullptr;
+    int dimensionTotal = 0;
+    int totalElementos = 0;
+};
 struct Cuadruplo {
     // Campos numericos exigidos para las pilas y cuadruplos
     int coperNum = 0;
@@ -145,6 +158,7 @@ struct HistorialPilas {
     std::vector<int> tiposNum;
     std::vector<int> operadoresNum;
     std::vector<int> availNum;
+    std::vector<int> dimensiones;
     std::vector<int> saltos;
 
     // Cadenas formateadas numericamente para la interfaz visual
@@ -167,6 +181,7 @@ struct EstadoSemantico {
     std::stack<int> PTipos;  // Codigos de tipo (301..305)
     std::stack<int> POper;   // Codigos de operadores (105..128, 1001..1005)
     std::stack<int> PSaltos; // Indices de cuadruplos para backpatching
+    std::stack<int> PDim;    // Pila auxiliar para acceder a variables dimensionadas
 
     // ---------------------------------------------------------------------
     // Generación de código intermedio
@@ -201,8 +216,12 @@ struct EstadoSemantico {
     // Estado transitorio de declaraciones y asignaciones
     // ---------------------------------------------------------------------
     std::vector<std::string> identificadoresPendientes;
+    std::vector<declaracionPendiente> declaracionesPendientes;
     std::string idDestinoAsignacion;
     TipoDato tipoDestinoAsignacion = TipoDato::ERROR_SEMANTICO;
+
+    int dim=0;
+    MetadataArreglo* nodoActual;
 };
 
 std::string tipoToString(TipoDato tipo);
@@ -222,7 +241,8 @@ namespace VerificacionSemantica {
 void registrarSimbolo(
     EstadoSemantico& estado,
     const std::string& id,
-    TipoDato tipo
+    TipoDato tipo,
+    int& pos
 );
 
 /**
@@ -333,6 +353,31 @@ void declararVariables(
     TipoDato tipo
 );
 
+/**  */
+void crearNodo(
+    EstadoSemantico& estado
+);
+
+/**  */
+void verificarEntero(
+    EstadoSemantico& estado,
+    std::string& valor
+);
+
+/**  */
+void calcularMultiplicadores(
+    EstadoSemantico& estado
+);
+
+void reiniciarDimension(
+    EstadoSemantico& estado
+);
+
+/** */
+std::string obtenerDimensiones(
+    Simbolo simbolo
+);
+
 /** Registra una constante con su tipo y representación textual de valor. */
 void declararConstante(
     EstadoSemantico& estado,
@@ -399,6 +444,24 @@ std::string obtenerResultado(
  * finalmente genera el cuádruplo de asignación.
  */
 void finalizarAsignacion(EstadoSemantico& estado);
+
+void almacenarId(
+    EstadoSemantico& estado,
+    std::string id
+);
+
+void iniciarDimension(
+    EstadoSemantico& estado
+);
+void verificarDimension(
+    EstadoSemantico& estado
+);
+void siguienteDimension(
+    EstadoSemantico& estado
+);
+void finalizarAccesoDimensionado(
+    EstadoSemantico& estado
+);
 
 } // namespace Expresiones
 

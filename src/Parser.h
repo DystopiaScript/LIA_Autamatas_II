@@ -43,12 +43,12 @@
  */
 
 // ========== CONSTANTES DE DIMENSIONES ==========
-const int NUM_NO_TERMINALES = 29;   // Filas de la matriz predictiva
-const int NUM_TERMINALES    = 45;   // Columnas de la matriz predictiva (44 terminales + $)
+const int NUM_NO_TERMINALES = 32;   // Filas de la matriz predictiva
+const int NUM_TERMINALES    = 47;   // Columnas de la matriz predictiva (44 terminales + $)
 // Las producciones 67 y 68 corresponden a:
 //     DECLARA -> const id : TIPO = FACT ; DECLARA
 //     EXPR3 -> - EXPR4
-const int NUM_PRODUCCIONES  = 68;   // Producciones de la gramática LIA
+const int NUM_PRODUCCIONES  = 75;   // Producciones de la gramática LIA
 const int MAX_LADO_DERECHO  = 13;   // Longitud máxima de símbolos + acciones en una producción
 
 // ========== CÓDIGOS DE ACCIONES SEMÁNTICAS (serie 400) ==========
@@ -65,10 +65,19 @@ enum AccionSemantica {
     ACC_CONST_ID     = 404, // Guarda el nombre de la constante
     ACC_CONST_TIPO   = 405, // Guarda el tipo de la constante
     ACC_CONST_FIN    = 406, // Registra la constante con el literal evaluado
+    ACC_DIM_NODO     = 437, // Crea los nodos en variables dimensionadas
+    ACC_DIM_INT      = 438, // Verificar dimensiones validas
+    ACC_DIM_MULT     = 439, // Calcula las multiplicadores en variables dimensionadas
+    ACC_DIM_RBT      = 440, // Reinicia todos los valores para las siguientes variables dimensionadas
 
     // Asignación
     ACC_ASIG_INI     = 407, // Valida variable destino de la asignación
     ACC_ASIG_FIN     = 408, // Emite cuádruplo '=' final
+    ACC_DIM_ALID     = 441, // Almacena el id de una variable y verifica que sea dimensionada
+    ACC_DIM_INID     = 442,
+    ACC_DIM_VDIM     = 443,
+    ACC_DIM_SDIM     = 444,
+    ACC_DIM_FDIM     = 445,
 
     // Control de flujo (if, while, do-while, loop, break)
     ACC_IF_COND      = 409, // Emite gotofalso del if
@@ -139,7 +148,10 @@ enum NoTerminal {
     NT_EXPR5_P   = 26,   // EXPR5'
     NT_TERM      = 27,
     NT_TERM_P    = 28,   // TERM'
-    NT_FACT      = 29
+    NT_FACT      = 29,
+    NT_DIM       = 30,
+    NT_DIM2      = 31,
+    NT_LDIM2     = 32
 };
 
 // ========== CÓDIGOS DE PALABRAS RESERVADAS (serie 200) ==========

@@ -459,13 +459,14 @@ QTableWidget* SemanticWindow::crearTablaSimbolos(
     const SemanticAnalysisResult& resultado
 ) {
     auto* tabla = new QTableWidget(this);
-    tabla->setColumnCount(5);
+    tabla->setColumnCount(6);
     tabla->setHorizontalHeaderLabels({
         "Identificador",
         "Tipo",
         "RAM virtual",
         "Inicializada",
-        "Valor actual"
+        "Valor actual",
+        "Apuntador"
     });
 
     int fila = 0;
@@ -493,6 +494,11 @@ QTableWidget* SemanticWindow::crearTablaSimbolos(
             simbolo.valorConocido
                 ? QString::fromStdString(simbolo.valorActual)
                 : "Desconocido"
+        ));
+        tabla->setItem(fila, 5, celda(
+            simbolo.dimensionada
+                ? QString::fromStdString(Semantica::Declaraciones::obtenerDimensiones(simbolo))
+                : QString::fromStdString("NULL")
         ));
         ++fila;
     }
@@ -675,13 +681,14 @@ void SemanticWindow::reconstruirColumnasPilas(bool modoNumerico) {
     if (!layout) return;
 
     auto* tabla = new QTableWidget(m_contenedorColumnasPilas);
-    tabla->setColumnCount(6);
+    tabla->setColumnCount(7);
     tabla->setHorizontalHeaderLabels({
         "Paso",
         "PilaO (Operandos)",
         "PTipos (Tipos)",
         "POper (Operadores)",
         "PSaltos (Saltos)",
+        "PDim (Dimensionadas)",
         "AVAILS (Temporales)"
     });
 
@@ -689,6 +696,7 @@ void SemanticWindow::reconstruirColumnasPilas(bool modoNumerico) {
     std::vector<int> prevOperandos;
     std::vector<int> prevTipos;
     std::vector<int> prevSaltos;
+    std::vector<int> prevDimensiones;
     std::vector<int> prevAvails;
 
     auto describirCambio = [modoNumerico](const std::vector<int>& actual,
@@ -727,6 +735,10 @@ void SemanticWindow::reconstruirColumnasPilas(bool modoNumerico) {
             paso.saltos, prevSaltos,
             [](int s) { return QString::number(s); }
         );
+        const QString cDim =describirCambio(
+            paso.dimensiones, prevDimensiones,
+            [](int s) {return QString::number(s);}
+        );
 
         QString cAvails;
         if (paso.availNum != prevAvails) {
@@ -743,10 +755,12 @@ void SemanticWindow::reconstruirColumnasPilas(bool modoNumerico) {
         prevTipos = paso.tiposNum;
         prevOperadores = paso.operadoresNum;
         prevSaltos = paso.saltos;
+        prevDimensiones = paso.dimensiones;
         prevAvails = paso.availNum;
 
         if (cOperandos.isEmpty() && cTipos.isEmpty() &&
-            cOperadores.isEmpty() && cSaltos.isEmpty() && cAvails.isEmpty()) {
+            cOperadores.isEmpty() && cSaltos.isEmpty() && cAvails.isEmpty()
+            ) {
             continue;
         }
 
@@ -756,14 +770,15 @@ void SemanticWindow::reconstruirColumnasPilas(bool modoNumerico) {
         tabla->setItem(fila, 2, celda(cTipos));
         tabla->setItem(fila, 3, celda(cOperadores));
         tabla->setItem(fila, 4, celda(cSaltos));
-        tabla->setItem(fila, 5, celda(cAvails));
+        tabla->setItem(fila, 5, celda(cDim));
+        tabla->setItem(fila, 6, celda(cAvails));
         ++fila;
     }
 
     if (fila == 0) {
         tabla->insertRow(0);
         tabla->setItem(0, 0, celda("No hubo movimientos en las pilas."));
-        tabla->setSpan(0, 0, 1, 6);
+        tabla->setSpan(0, 0, 1, 7);
     }
 
     prepararTabla(tabla);

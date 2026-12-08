@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <utility>
 #include <iostream>
+#include <string>
 
 namespace Semantica {
 
@@ -362,7 +363,8 @@ namespace VerificacionSemantica {
 void registrarSimbolo(
     EstadoSemantico& estado,
     const std::string& id,
-    TipoDato tipo
+    TipoDato tipo, 
+    int& pos
 ) {
     if (id.empty() || tipo == TipoDato::ERROR_SEMANTICO) {
         throw std::invalid_argument(
@@ -379,6 +381,17 @@ void registrarSimbolo(
     Simbolo simbolo;
     simbolo.id = id;
     simbolo.tipo = tipo;
+    if (estado.declaracionesPendientes.at(pos).apuntador==nullptr &&
+        estado.declaracionesPendientes.at(pos).dimensionTotal == 0)
+    {
+        simbolo.apuntador = nullptr;
+    }else{
+        simbolo.apuntador = estado.declaracionesPendientes.at(pos).apuntador;
+        simbolo.dimensionada = true;
+        simbolo.dimensionTotal=estado.declaracionesPendientes.at(pos).dimensionTotal;
+        simbolo.totalElementos=estado.declaracionesPendientes.at(pos).totalElementos;
+    }
+    
     // En esta etapa no reservamos memoria real del sistema operativo. El
     // compilador construye su propio mapa de memoria abstracta: 0, 1, 2...
     // Luego el generador de codigo o la maquina virtual puede transformar
@@ -563,10 +576,13 @@ void registrarDeclaracion(
     EstadoSemantico& estado,
     TipoDato tipo
 ) {
+    int c=0;
     for (const std::string& id : estado.identificadoresPendientes) {
-        registrarSimbolo(estado, id, tipo);
+        registrarSimbolo(estado, id, tipo, c);
+        c++;
     }
     estado.identificadoresPendientes.clear();
+    estado.declaracionesPendientes.clear();
 }
 
 } // namespace VerificacionSemantica
@@ -607,6 +623,8 @@ void acumularIdentificador(
         );
     }
     VerificacionSemantica::acumularIdentificadorDeclaracion(estado, id);
+    Semantica::declaracionPendiente var {id, nullptr, 0, 0};
+    estado.declaracionesPendientes.push_back(var);
 }
 
 void declararVariables(
@@ -614,6 +632,182 @@ void declararVariables(
     TipoDato tipo
 ) {
     VerificacionSemantica::registrarDeclaracion(estado, tipo);
+}
+
+void crearNodo(
+    EstadoSemantico& estado
+){
+    if (estado.declaracionesPendientes.empty())
+    {
+        throw std::invalid_argument(
+            "[DECLARACIONES] No hay declaraciones pendientes"
+        );
+    }
+    
+    declaracionPendiente* array = &estado.declaracionesPendientes.back();
+    Semantica::MetadataArreglo* nodo = new Semantica::MetadataArreglo{};
+
+    if (array->apuntador == nullptr)
+    {
+        estado.POper.push(-1);
+        array->apuntador = nodo;
+        array->dimensionTotal = 1;
+        array->totalElementos = 1;
+        nodo->numeroDimension = 1;
+        /*GeneracionCodigo::registrarEstadoPilas(
+            estado,
+            "Marca de fondo falso"
+        );*/
+    }else{
+        Semantica::MetadataArreglo* aux = array->apuntador;
+        while (aux->nodoSiguiente != nullptr)
+        {
+            aux = aux->nodoSiguiente;
+        }
+        aux->nodoSiguiente = nodo;
+        array->dimensionTotal++;
+        nodo->numeroDimension = array->dimensionTotal;
+    }
+}
+
+void verificarEntero(
+    EstadoSemantico& estado,
+    std::string& valor
+){
+    if (estado.declaracionesPendientes.empty())
+    {
+        throw std::invalid_argument(
+            "[DECLARACIONES] No hay declaraciones pendientes"
+        );
+    }
+    
+    if (valor.empty())
+    {
+        throw std::invalid_argument(
+            "[DECLARACIONES] Datos invalidos para una dimensión "+valor
+        );
+    }
+
+    int ls = 0;
+    int res=0;
+    int tot=0;
+
+    try
+    {
+        ls = std::stoi(valor);
+    }
+    catch(const std::invalid_argument& e)
+    {
+        throw std::invalid_argument(
+            "[DECLARACIONES] Dimensión de ser entera "+valor
+        );
+    }
+    
+    if (ls < 0 )
+    {
+        throw std::invalid_argument(
+            "[DECLARACIONES] Rango invalido para una dimensión"
+        );
+    }
+
+    declaracionPendiente* array = &estado.declaracionesPendientes.back();
+
+    Semantica::MetadataArreglo* aux=array->apuntador;
+    while (aux->nodoSiguiente != nullptr)
+    {
+        aux = aux->nodoSiguiente;
+    }
+    
+    aux->size=ls;
+    tot = array->totalElementos;
+    res = tot * ls;
+    array->totalElementos = res;
+}
+
+void calcularMultiplicadores(
+    EstadoSemantico& estado
+){
+    if (estado.declaracionesPendientes.empty())
+    {
+        throw std::invalid_argument(
+            "[DECLARACIONES] No hay declaraciones pendientes"
+        );
+    }
+
+    if (estado.declaracionesPendientes.back().apuntador == nullptr)
+    {
+        return;
+    }
+    
+    
+    estado.POper.pop();
+    GeneracionCodigo::registrarEstadoPilas(
+        estado,
+        "Retirar marca de  fondo falso"
+    );
+    
+    declaracionPendiente* array = &estado.declaracionesPendientes.back();
+    int mult = 0;
+    int tot =0;
+    int dim = 0;
+    Semantica::MetadataArreglo* aux=array->apuntador;
+    tot = array->totalElementos;
+    dim = aux->size;
+    if (array->dimensionTotal== 1)
+    {
+        mult = tot/dim;
+        tot = aux->multiplicador;
+        aux ->multiplicador = mult;
+
+    }else{
+        while (aux != nullptr)
+        {
+            dim = aux->size;
+
+            mult = tot / dim;
+
+            aux->multiplicador = mult;
+
+            tot = mult;            
+            aux=aux->nodoSiguiente;
+        }
+    }
+    
+}
+
+void reiniciarDimension(
+    EstadoSemantico& estado
+){
+    if (estado.declaracionesPendientes.empty())
+    {
+        throw std::invalid_argument(
+            "[DECLARACIONES] No hay declaraciones pendientes"
+        );
+    }
+
+    declaracionPendiente* array = &estado.declaracionesPendientes.back();
+    //array->totalElementos=1;
+    //array->dimensionTotal=0;
+
+    
+}
+std::string obtenerDimensiones(
+    Simbolo simbolo
+){ 
+    std::string dim="";
+    if (simbolo.apuntador == nullptr)
+    {
+        return dim;
+    }else{
+        Semantica::MetadataArreglo* aux=simbolo.apuntador;
+        while (aux != nullptr)
+        {
+            dim += ("["+std::to_string(aux->size) + "]");
+            aux = aux->nodoSiguiente;
+        }
+    }
+    return dim;
+        
 }
 
 void declararConstante(
@@ -866,6 +1060,213 @@ void finalizarAsignacion(EstadoSemantico& estado) {
     estado.tipoDestinoAsignacion = TipoDato::ERROR_SEMANTICO;
 }
 
+void almacenarId(
+    EstadoSemantico& estado,
+    std::string id
+){
+    Simbolo simbolo = VerificacionSemantica::buscarSimbolo(estado, id);
+    estado.PilaO.push(simbolo.direccionRAM);
+    estado.PTipos.push(Semantica::tipoACodigo(simbolo.tipo));
+
+    GeneracionCodigo::registrarEstadoPilas(
+        estado,
+        "Guardar -> "+id
+    );
+    
+    if (simbolo.apuntador ==nullptr)
+    {
+        throw std::invalid_argument(
+            "[EXPRESIONES] La variable no es dimensionada"  
+        );
+    }
+    
+    //estado.PilaO.pop();
+    //estado.PTipos.pop();
+
+    
+
+    //std::cout << simbolo.id;
+
+}
+
+void iniciarDimension(
+    EstadoSemantico& estado
+){
+    Simbolo simbolo;
+    estado.dim=1;
+    std::string name = "z";
+    
+
+
+    int cod = estado.PilaO.top();
+    for (const auto& [id, sim] : estado.tablaSimbolos) {
+        if (sim.direccionRAM == cod) {
+            name = sim.id;
+        }
+    }
+    simbolo = VerificacionSemantica::buscarSimbolo(estado, name);
+    estado.nodoActual = simbolo.apuntador;
+    estado.POper.push(-1);
+    GeneracionCodigo::registrarEstadoPilas(
+        estado,
+        "Marca de fondo falso"
+    );
+    estado.PDim.push(estado.PilaO.top());
+    
+    
+    GeneracionCodigo::registrarEstadoPilas(
+        estado,
+        "Guardar "+name
+    ); 
+    
+    GeneracionCodigo::registrarEstadoPilas(
+        estado,
+        "Guardar "+name
+    );
+    estado.PDim.push(estado.dim);
+    GeneracionCodigo::registrarEstadoPilas(
+        estado,
+        "Guardar "+estado.dim
+    );
+}
+
+void verificarDimension(
+    EstadoSemantico& estado
+) {
+    Semantica::MetadataArreglo* n = estado.nodoActual;
+    
+    if (n == nullptr) {
+        throw std::invalid_argument(
+            "[EXPRESIONES] Exceso de dimensiones en el arreglo"
+        );
+    }
+
+    int indice = estado.PilaO.top();
+
+    if (indice < 0 || indice >= n->size) {
+        throw std::invalid_argument(
+            "[EXPRESIONES] Indice fuera de rango"
+        );
+    }
+
+    if (n->nodoSiguiente != nullptr) {
+        int aux = estado.PilaO.top();
+        estado.PilaO.pop();
+
+        std::string t = GeneracionCodigo::obtenerTemporalAvail(estado);
+        GeneracionCodigo::generarCuadruplo(
+            estado,
+            "*",
+            std::to_string(aux),
+            std::to_string(n->multiplicador),
+            t
+        );
+
+        estado.PilaO.push(std::stoi(t));
+        GeneracionCodigo::registrarEstadoPilas(estado, "");
+    }
+
+    if (estado.dim > 1) {
+        int aux2 = estado.PilaO.top();
+        estado.PilaO.pop();
+
+        int aux1 = estado.PilaO.top();
+        estado.PilaO.pop(); 
+
+        std::string t = GeneracionCodigo::obtenerTemporalAvail(estado);
+        GeneracionCodigo::generarCuadruplo(
+            estado,
+            "+",
+            std::to_string(aux1),
+            std::to_string(aux2),
+            t
+        );
+
+        estado.PilaO.push(std::stoi(t));
+        GeneracionCodigo::registrarEstadoPilas(estado, "");
+    }
+}
+void siguienteDimension(
+    EstadoSemantico& estado
+) {
+    estado.dim++;
+
+    if (estado.nodoActual != nullptr) {
+        estado.nodoActual = estado.nodoActual->nodoSiguiente;
+    }
+
+    if (estado.nodoActual == nullptr) {
+        throw std::invalid_argument(
+            "[EXPRESIONES] El arreglo tiene mas dimensiones de las declaradas"
+        );
+    }
+
+    if (!estado.PDim.empty()) {
+        estado.PDim.top() = estado.dim;
+        //estado.PDim.top() = estado.nodoActual;
+    }
+
+    GeneracionCodigo::registrarEstadoPilas(estado, "");
+}
+void finalizarAccesoDimensionado(
+    EstadoSemantico& estado
+) {
+    if (estado.nodoActual != nullptr && estado.nodoActual->nodoSiguiente != nullptr) {
+        throw std::invalid_argument(
+            "[EXPRESIONES] Faltan dimensiones al referenciar el arreglo"
+        );
+    }
+
+    int aux1 = estado.PilaO.top();
+    estado.PilaO.pop();
+    std::string name ="";
+    Simbolo simbolo;
+
+    int cod = estado.PilaO.top();
+    for (const auto& [id, sim] : estado.tablaSimbolos) {
+        if (sim.direccionRAM == cod) {
+            name = sim.id;
+        }
+    }
+    simbolo = VerificacionSemantica::buscarSimbolo(estado, name);
+
+    std::string t = GeneracionCodigo::obtenerTemporalAvail(estado);
+    GeneracionCodigo::generarCuadruplo(
+        estado,
+        "+",
+        std::to_string(aux1),
+        std::to_string(simbolo.direccionRAM),
+        t
+    );
+
+
+    estado.PilaO.push(-std::stoi(t)); 
+
+    if (!estado.POper.empty()) {
+        estado.POper.pop();
+    }
+    if (!estado.PDim.empty()) {
+        estado.PDim.pop();
+    }
+
+    cod = estado.PilaO.top();
+    for (const auto& [id, sim] : estado.tablaSimbolos) {
+        if (sim.direccionRAM == cod) {
+            name = sim.id;
+        }
+    }
+    simbolo = VerificacionSemantica::buscarSimbolo(estado, name);
+    if (!estado.PDim.empty()) {
+        estado.dim = simbolo.dimensionTotal;
+        estado.nodoActual = simbolo.apuntador;
+    } else {
+        estado.dim = 0;
+        estado.nodoActual = nullptr;
+    }
+
+    GeneracionCodigo::registrarEstadoPilas(estado, "");
+}
+
 } // namespace Expresiones
 
 // ============================================================================
@@ -1058,6 +1459,15 @@ void registrarEstadoPilas(
         saltos.pop();
     }
     std::reverse(historial.saltos.begin(), historial.saltos.end());
+
+    auto dimensiones = estado.PDim;
+    while (!dimensiones.empty())
+    {
+        historial.dimensiones.push_back(dimensiones.top());
+        dimensiones.pop();
+    }
+    std::reverse(historial.dimensiones.begin(), historial.dimensiones.end());
+    
 
     estado.historialPilas.push_back(std::move(historial));
 }
