@@ -179,6 +179,7 @@ int operadorACodigo(const std::string& op) {
     if (op == "&&" || op == "and") return OP_NUM_AND;
     if (op == "||" || op == "or") return OP_NUM_OR;
     if (op == "(") return OP_NUM_PAREN_ABRE;
+    //if (op == "[") return OP_NUM_CORCH_ABRE;
     if (op == "NEG") return OP_NUM_NEG;
     if (op == "gotofalso") return OP_NUM_GOTOFALSO;
     if (op == "goto") return OP_NUM_GOTO;
@@ -207,6 +208,7 @@ std::string codigoAOperador(int cod) {
         case OP_NUM_AND: return "&&";
         case OP_NUM_OR: return "||";
         case OP_NUM_PAREN_ABRE: return "(";
+        //case OP_NUM_CORCH_ABRE: return "[";
         case OP_NUM_NEG: return "NEG";
         case OP_NUM_GOTOFALSO: return "gotofalso";
         case OP_NUM_GOTO: return "goto";
@@ -654,10 +656,10 @@ void crearNodo(
         array->dimensionTotal = 1;
         array->totalElementos = 1;
         nodo->numeroDimension = 1;
-        /*GeneracionCodigo::registrarEstadoPilas(
+        GeneracionCodigo::registrarEstadoPilas(
             estado,
             "Marca de fondo falso"
-        );*/
+        );
     }else{
         Semantica::MetadataArreglo* aux = array->apuntador;
         while (aux->nodoSiguiente != nullptr)
@@ -696,7 +698,7 @@ void verificarEntero(
     {
         ls = std::stoi(valor);
     }
-    catch(const std::invalid_argument& e)
+    catch(std::invalid_argument& e)
     {
         throw std::invalid_argument(
             "[DECLARACIONES] Dimensión de ser entera "+valor
@@ -981,6 +983,9 @@ void recibirOperadorUnario(
 void abrirParentesis(EstadoSemantico& estado) {
     GeneracionCodigo::abrirParentesis(estado);
 }
+void abrirCorchete(EstadoSemantico& estado){
+    GeneracionCodigo::abrirCorchete(estado);
+}
 
 void cerrarParentesis(EstadoSemantico& estado) {
     while (!estado.POper.empty() && estado.POper.top() != OP_NUM_PAREN_ABRE) {
@@ -995,6 +1000,21 @@ void cerrarParentesis(EstadoSemantico& estado) {
     }
     estado.POper.pop();
 }
+
+
+/*void cerrarCorchete(EstadoSemantico& estado) {
+    while (!estado.POper.empty() && estado.POper.top() != OP_NUM_CORCH_ABRE) {
+        const int codOp = estado.POper.top();
+        estado.POper.pop();
+        reducirOperadorPendiente(estado, codigoAOperador(codOp));
+    }
+    if (estado.POper.empty()) {
+        throw std::logic_error(
+            "[EXPRESIONES] Corchete de cierre sin marca de apertura"
+        );
+    }
+    estado.POper.pop();
+}*/
 
 void finalizarOperacionPendiente(EstadoSemantico& estado) {
     while (!estado.POper.empty() && estado.POper.top() != OP_NUM_PAREN_ABRE) {
@@ -1060,73 +1080,54 @@ void finalizarAsignacion(EstadoSemantico& estado) {
     estado.tipoDestinoAsignacion = TipoDato::ERROR_SEMANTICO;
 }
 
+
 void almacenarId(
     EstadoSemantico& estado,
     std::string id
-){
-    Simbolo simbolo = VerificacionSemantica::buscarSimbolo(estado, id);
+) {
+    const Simbolo& simbolo = VerificacionSemantica::buscarSimbolo(estado, id);
+    if (simbolo.apuntador == nullptr) {
+        throw std::invalid_argument(
+            "[EXPRESIONES] La variable no es dimensionada"
+        );
+    }
+
     estado.PilaO.push(simbolo.direccionRAM);
     estado.PTipos.push(Semantica::tipoACodigo(simbolo.tipo));
 
     GeneracionCodigo::registrarEstadoPilas(
         estado,
-        "Guardar -> "+id
+        "Guardar -> " + id
     );
-    
-    if (simbolo.apuntador ==nullptr)
-    {
-        throw std::invalid_argument(
-            "[EXPRESIONES] La variable no es dimensionada"  
-        );
-    }
-    
-    //estado.PilaO.pop();
-    //estado.PTipos.pop();
-
-    
-
-    //std::cout << simbolo.id;
-
 }
 
 void iniciarDimension(
     EstadoSemantico& estado
-){
-    Simbolo simbolo;
-    estado.dim=1;
-    std::string name = "z";
-    
+) {
+    estado.dim = 1;
+    std::string name;
 
-
-    int cod = estado.PilaO.top();
+    const int cod = estado.PilaO.top();
     for (const auto& [id, sim] : estado.tablaSimbolos) {
         if (sim.direccionRAM == cod) {
             name = sim.id;
+            break;
         }
     }
-    simbolo = VerificacionSemantica::buscarSimbolo(estado, name);
+
+    const Simbolo& simbolo = VerificacionSemantica::buscarSimbolo(estado, name);
     estado.nodoActual = simbolo.apuntador;
-    estado.POper.push(-1);
-    GeneracionCodigo::registrarEstadoPilas(
-        estado,
-        "Marca de fondo falso"
-    );
-    estado.PDim.push(estado.PilaO.top());
-    
-    
-    GeneracionCodigo::registrarEstadoPilas(
-        estado,
-        "Guardar "+name
-    ); 
-    
-    GeneracionCodigo::registrarEstadoPilas(
-        estado,
-        "Guardar "+name
-    );
+
+    estado.POper.push(OP_NUM_PAREN_ABRE); 
+    GeneracionCodigo::registrarEstadoPilas(estado, "Marca de fondo falso");
+
+    estado.PDim.push(cod);
+    GeneracionCodigo::registrarEstadoPilas(estado, "Guardar " + name);
+
     estado.PDim.push(estado.dim);
     GeneracionCodigo::registrarEstadoPilas(
         estado,
-        "Guardar "+estado.dim
+        "Guardar " + std::to_string(estado.dim) 
     );
 }
 
@@ -1134,58 +1135,86 @@ void verificarDimension(
     EstadoSemantico& estado
 ) {
     Semantica::MetadataArreglo* n = estado.nodoActual;
-    
+
     if (n == nullptr) {
         throw std::invalid_argument(
             "[EXPRESIONES] Exceso de dimensiones en el arreglo"
         );
     }
 
-    int indice = estado.PilaO.top();
-
-    if (indice < 0 || indice >= n->size) {
+    if (estado.PTipos.empty() ||
+        estado.PTipos.top() != Semantica::tipoACodigo(TipoDato::ENTERO)) {
         throw std::invalid_argument(
-            "[EXPRESIONES] Indice fuera de rango"
+            "[EXPRESIONES] Indice debe ser numero entero"
         );
     }
 
-    if (n->nodoSiguiente != nullptr) {
-        int aux = estado.PilaO.top();
-        estado.PilaO.pop();
+    const int indiceCod = estado.PilaO.top();
+    const std::string indiceVis = Semantica::numeroAOperandoVisual(indiceCod, estado);
 
-        std::string t = GeneracionCodigo::obtenerTemporalAvail(estado);
+    // Validar rango solo si el índice es una constante literal conocida
+    if (!indiceVis.empty() && (std::isdigit(indiceVis[0]) || indiceVis[0] == '-')) {
+        if (indiceCod > BASE_CONSTANTES) {
+            const int indice = std::stoi(indiceVis);
+            if (indice < 0 || indice >= n->size) {
+                throw std::invalid_argument(
+                    "[EXPRESIONES] Indice fuera de rango"
+                );
+            }
+        }
+    }
+
+    if (n->nodoSiguiente != nullptr) {
+        const int auxCod = estado.PilaO.top();
+        estado.PilaO.pop();
+        estado.PTipos.pop();
+
+        const std::string op1Raw = numeroAOperandoRaw(auxCod, estado);
+        const std::string t = GeneracionCodigo::obtenerTemporalAvail(estado);
+
         GeneracionCodigo::generarCuadruplo(
             estado,
             "*",
-            std::to_string(aux),
+            op1Raw,
             std::to_string(n->multiplicador),
             t
         );
+        GeneracionCodigo::liberarTemporalAvail(estado, op1Raw);
 
-        estado.PilaO.push(std::stoi(t));
+        GeneracionCodigo::apilarOperando(estado, t);
+        VerificacionSemantica::apilarTipo(estado, TipoDato::ENTERO);
         GeneracionCodigo::registrarEstadoPilas(estado, "");
     }
 
     if (estado.dim > 1) {
-        int aux2 = estado.PilaO.top();
+        const int aux2Cod = estado.PilaO.top();
         estado.PilaO.pop();
+        estado.PTipos.pop();
 
-        int aux1 = estado.PilaO.top();
-        estado.PilaO.pop(); 
+        const int aux1Cod = estado.PilaO.top();
+        estado.PilaO.pop();
+        estado.PTipos.pop();
 
-        std::string t = GeneracionCodigo::obtenerTemporalAvail(estado);
+        const std::string aux1Raw = numeroAOperandoRaw(aux1Cod, estado);
+        const std::string aux2Raw = numeroAOperandoRaw(aux2Cod, estado);
+        const std::string t = GeneracionCodigo::obtenerTemporalAvail(estado);
+
         GeneracionCodigo::generarCuadruplo(
             estado,
             "+",
-            std::to_string(aux1),
-            std::to_string(aux2),
+            aux1Raw,
+            aux2Raw,
             t
         );
+        GeneracionCodigo::liberarTemporalAvail(estado, aux1Raw);
+        GeneracionCodigo::liberarTemporalAvail(estado, aux2Raw);
 
-        estado.PilaO.push(std::stoi(t));
+        GeneracionCodigo::apilarOperando(estado, t);
+        VerificacionSemantica::apilarTipo(estado, TipoDato::ENTERO);
         GeneracionCodigo::registrarEstadoPilas(estado, "");
     }
 }
+
 void siguienteDimension(
     EstadoSemantico& estado
 ) {
@@ -1203,11 +1232,10 @@ void siguienteDimension(
 
     if (!estado.PDim.empty()) {
         estado.PDim.top() = estado.dim;
-        //estado.PDim.top() = estado.nodoActual;
     }
-
     GeneracionCodigo::registrarEstadoPilas(estado, "");
 }
+
 void finalizarAccesoDimensionado(
     EstadoSemantico& estado
 ) {
@@ -1217,48 +1245,64 @@ void finalizarAccesoDimensionado(
         );
     }
 
-    int aux1 = estado.PilaO.top();
+    const int aux1Cod = estado.PilaO.top();
     estado.PilaO.pop();
-    std::string name ="";
-    Simbolo simbolo;
+    estado.PTipos.pop();
 
-    int cod = estado.PilaO.top();
+    const int idCod = estado.PilaO.top();
+    estado.PilaO.pop();
+    const TipoDato tipoArreglo = codigoATipo(estado.PTipos.top());
+    estado.PTipos.pop();
+
+    std::string name;
     for (const auto& [id, sim] : estado.tablaSimbolos) {
-        if (sim.direccionRAM == cod) {
+        if (sim.direccionRAM == idCod) {
             name = sim.id;
+            break;
         }
     }
-    simbolo = VerificacionSemantica::buscarSimbolo(estado, name);
+    const Simbolo& simbolo = VerificacionSemantica::buscarSimbolo(estado, name);
 
-    std::string t = GeneracionCodigo::obtenerTemporalAvail(estado);
+    const std::string aux1Raw = numeroAOperandoRaw(aux1Cod, estado);
+    const std::string t = GeneracionCodigo::obtenerTemporalAvail(estado);
+
     GeneracionCodigo::generarCuadruplo(
         estado,
         "+",
-        std::to_string(aux1),
+        aux1Raw,
         std::to_string(simbolo.direccionRAM),
         t
     );
+    GeneracionCodigo::liberarTemporalAvail(estado, aux1Raw);
 
-
-    estado.PilaO.push(-std::stoi(t)); 
+    GeneracionCodigo::apilarOperando(estado, t);
+    VerificacionSemantica::apilarTipo(estado, tipoArreglo);
 
     if (!estado.POper.empty()) {
         estado.POper.pop();
     }
-    if (!estado.PDim.empty()) {
-        estado.PDim.pop();
+    if (estado.PDim.size() >= 2) {
+        estado.PDim.pop(); // saca dim
+        estado.PDim.pop(); // saca id
     }
 
-    cod = estado.PilaO.top();
-    for (const auto& [id, sim] : estado.tablaSimbolos) {
-        if (sim.direccionRAM == cod) {
-            name = sim.id;
+    if (estado.PDim.size() >= 2) {
+        const int dimExterna = estado.PDim.top();
+        estado.PDim.pop();
+        const int idExternoCod = estado.PDim.top();
+        estado.PDim.push(dimExterna);
+
+        for (const auto& [id, sim] : estado.tablaSimbolos) {
+            if (sim.direccionRAM == idExternoCod) {
+                estado.dim = dimExterna;
+                MetadataArreglo* ptr = sim.apuntador;
+                for (int i = 1; i < dimExterna && ptr != nullptr; ++i) {
+                    ptr = ptr->nodoSiguiente;
+                }
+                estado.nodoActual = ptr;
+                break;
+            }
         }
-    }
-    simbolo = VerificacionSemantica::buscarSimbolo(estado, name);
-    if (!estado.PDim.empty()) {
-        estado.dim = simbolo.dimensionTotal;
-        estado.nodoActual = simbolo.apuntador;
     } else {
         estado.dim = 0;
         estado.nodoActual = nullptr;
@@ -1499,6 +1543,10 @@ void abrirParentesis(EstadoSemantico& estado) {
     estado.POper.push(OP_NUM_PAREN_ABRE);
     registrarEstadoPilas(estado, "PUSH marca: " + std::to_string(OP_NUM_PAREN_ABRE));
 }
+void abrirCorchete(EstadoSemantico& estado){
+    estado.POper.push(OP_NUM_PAREN_ABRE);
+    registrarEstadoPilas(estado, "PUSH marca: " + std::to_string(OP_NUM_PAREN_ABRE));
+}
 
 void cerrarParentesis(EstadoSemantico& estado) {
     while (!estado.POper.empty() && estado.POper.top() != OP_NUM_PAREN_ABRE) {
@@ -1515,6 +1563,25 @@ void cerrarParentesis(EstadoSemantico& estado) {
     estado.POper.pop();
     registrarEstadoPilas(estado, "POP marca: " + std::to_string(OP_NUM_PAREN_ABRE));
 }
+
+/*void cerrarCorchete(EstadoSemantico& estado){
+    while (!estado.POper.empty() && estado.POper.top() != OP_NUM_CORCH_ABRE) {
+        const int codOp = estado.POper.top();
+        estado.POper.pop();
+        reducirOperadorPendiente(estado, codigoAOperador(codOp));
+    }
+
+    if (estado.POper.empty())
+    {
+        throw std::logic_error(
+            "[CUADRUPLOS] Corchete de cierre sin marca de apertura"
+        );
+    }
+    estado.POper.pop();
+    registrarEstadoPilas(estado, "POP marca: " + std::to_string(OP_NUM_CORCH_ABRE));
+    
+    
+}*/
 
 std::string obtenerTemporalAvail(EstadoSemantico& estado) {
     if (!estado.temporalesDisponibles.empty()) {
@@ -2336,6 +2403,7 @@ void reiniciarEstado(EstadoSemantico& estado) {
     while (!estado.PTipos.empty()) estado.PTipos.pop();
     while (!estado.POper.empty()) estado.POper.pop();
     while (!estado.PSaltos.empty()) estado.PSaltos.pop();
+    while (!estado.PDim.empty()) estado.PDim.pop();
     while (!estado.temporalesDisponibles.empty()) {
         estado.temporalesDisponibles.pop();
     }

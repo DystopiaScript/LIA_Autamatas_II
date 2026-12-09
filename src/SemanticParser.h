@@ -68,6 +68,7 @@ constexpr int OP_NUM_NOT         = 116; // !
 constexpr int OP_NUM_AND         = 117; // &&
 constexpr int OP_NUM_OR          = 118; // ||
 constexpr int OP_NUM_PAREN_ABRE  = 119; // (
+//constexpr int OP_NUM_CORCH_ABRE  = 121; // [
 constexpr int OP_NUM_MODULO      = 128; // %
 constexpr int OP_NUM_NEG         = 1001; // Menos unario (-)
 constexpr int OP_NUM_GOTOFALSO   = 1002; // Salto condicional gotofalso
@@ -525,8 +526,12 @@ void guardarOperador(
 /** Inserta o reutiliza la marca de apertura de un paréntesis. */
 void abrirParentesis(EstadoSemantico& estado);
 
+void abrirCorchete(EstadoSemantico& estado);
+
 /** Reduce operadores hasta encontrar y quitar '('. */
 void cerrarParentesis(EstadoSemantico& estado);
+
+void cerrarCorchete(EstadoSemantico& estado);
 
 /** Obtiene un temporal nuevo o reutilizado desde AVAIL. */
 std::string obtenerTemporalAvail(EstadoSemantico& estado);
