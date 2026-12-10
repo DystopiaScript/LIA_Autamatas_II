@@ -231,6 +231,14 @@ SemanticWindow::SemanticWindow(
     layout->addWidget(pestañas);
 }
 
+void SemanticWindow::onToggleSimbolosNumerico(bool checked) {
+    poblarTablaSimbolos(checked);
+}
+
+void SemanticWindow::onToggleConstantesNumerico(bool checked) {
+    poblarTablaConstantes(checked);
+}
+
 void SemanticWindow::onToggleModoNumerico(bool checked) {
     reconstruirColumnasPilas(checked);
 }
@@ -432,16 +440,41 @@ void SemanticWindow::onEjecutarBytecode() {
         consola->append("\n--- Estado final de variables en VRAM ---");
         for (const auto& s : progEnMemoria.simbolos) {
             if (s.esConstante) continue;
-            auto it = res.vramFinal.find(s.direccionRAM);
-            const QString val = (it != res.vramFinal.end() && it->second.inicializada)
-                ? QString::fromStdString(it->second.valor)
-                : "<no inicializada>";
-            consola->append(
-                QString("  VRAM[%1] %2 = %3")
-                    .arg(s.direccionRAM)
-                    .arg(QString::fromStdString(s.nombre))
-                    .arg(val)
-            );
+            if (s.totalElementos > 1) {
+                QStringList celdasEscritas;
+                for (int k = 0; k < s.totalElementos; ++k) {
+                    auto it = res.vramFinal.find(s.direccionRAM + k);
+                    if (it != res.vramFinal.end() && it->second.inicializada) {
+                        const QString val = QString::fromStdString(it->second.valor);
+                        // Si el arreglo es pequeño (<= 10) mostrar todas; si es grande mostrar las no-cero
+                        if (s.totalElementos <= 10 || (val != "0" && val != "0.0" && val != "false" && !val.isEmpty())) {
+                            celdasEscritas.append(QString("[%1]=%2").arg(k).arg(val));
+                        }
+                    }
+                }
+                const QString resumen = celdasEscritas.isEmpty()
+                    ? "<todas en valor inicial>"
+                    : celdasEscritas.join(", ");
+                consola->append(
+                    QString("  VRAM[%1..%2] %3 (%4 celdas): %5")
+                        .arg(s.direccionRAM)
+                        .arg(s.direccionRAM + s.totalElementos - 1)
+                        .arg(QString::fromStdString(s.nombre))
+                        .arg(s.totalElementos)
+                        .arg(resumen)
+                );
+            } else {
+                auto it = res.vramFinal.find(s.direccionRAM);
+                const QString val = (it != res.vramFinal.end() && it->second.inicializada)
+                    ? QString::fromStdString(it->second.valor)
+                    : "<no inicializada>";
+                consola->append(
+                    QString("  VRAM[%1] %2 = %3")
+                        .arg(s.direccionRAM)
+                        .arg(QString::fromStdString(s.nombre))
+                        .arg(val)
+                );
+            }
         }
     }
 
@@ -458,12 +491,34 @@ QTextEdit* SemanticWindow::crearPanel(const QString& texto) {
     return panel;
 }
 
-QTableWidget* SemanticWindow::crearTablaSimbolos(
+QWidget* SemanticWindow::crearTablaSimbolos(
     const SemanticAnalysisResult& resultado
 ) {
-    auto* tabla = new QTableWidget(this);
-    tabla->setColumnCount(6);
-    tabla->setHorizontalHeaderLabels({
+    (void)resultado;
+    auto* panel = new QWidget(this);
+    auto* panelLayout = new QVBoxLayout(panel);
+    panelLayout->setContentsMargins(8, 8, 8, 8);
+    panelLayout->setSpacing(6);
+
+    auto* topBar = new QHBoxLayout();
+    auto* lblInfo = new QLabel("Variables declaradas y asignación de memoria virtual (VRAM)", panel);
+    lblInfo->setStyleSheet("font-size: 9pt;");
+    topBar->addWidget(lblInfo);
+    topBar->addStretch();
+
+    m_chkSimbolosNumericos = new QCheckBox("Modo numérico (códigos)", panel);
+    m_chkSimbolosNumericos->setToolTip(
+        "Muestra los códigos internos numéricos: tipo (301..305), dirección RAM base, "
+        "banderas (1/0) y total de celdas."
+    );
+    connect(m_chkSimbolosNumericos, &QCheckBox::toggled,
+            this, &SemanticWindow::onToggleSimbolosNumerico);
+    topBar->addWidget(m_chkSimbolosNumericos);
+    panelLayout->addLayout(topBar);
+
+    m_tablaSimbolos = new QTableWidget(panel);
+    m_tablaSimbolos->setColumnCount(6);
+    m_tablaSimbolos->setHorizontalHeaderLabels({
         "Identificador",
         "Tipo",
         "RAM virtual",
@@ -471,100 +526,173 @@ QTableWidget* SemanticWindow::crearTablaSimbolos(
         "Valor actual",
         "Apuntador"
     });
+    prepararTabla(m_tablaSimbolos);
+    poblarTablaSimbolos(false);
+
+    panelLayout->addWidget(m_tablaSimbolos, 1);
+    return panel;
+}
+
+void SemanticWindow::poblarTablaSimbolos(bool modoNumerico) {
+    if (!m_tablaSimbolos) return;
+    m_tablaSimbolos->clearSpans();
+    m_tablaSimbolos->setRowCount(0);
 
     int fila = 0;
-    for (const auto& entrada : resultado.estado.tablaSimbolos) {
+    for (const auto& entrada : m_resultado.estado.tablaSimbolos) {
         const auto& simbolo = entrada.second;
         if (simbolo.esConstante) {
             continue;
         }
-        tabla->insertRow(fila);
-        tabla->setItem(fila, 0, celda(
-            QString::fromStdString(simbolo.id)
+        m_tablaSimbolos->insertRow(fila);
+        m_tablaSimbolos->setItem(fila, 0, celda(
+            modoNumerico
+                ? QString::number(simbolo.direccionRAM)
+                : QString::fromStdString(simbolo.id)
         ));
-        tabla->setItem(fila, 1, celda(
-            QString::fromStdString(
-                Semantica::tipoToString(simbolo.tipo)
-            )
+        m_tablaSimbolos->setItem(fila, 1, celda(
+            modoNumerico
+                ? QString::number(Semantica::tipoACodigo(simbolo.tipo))
+                : QString::fromStdString(Semantica::tipoToString(simbolo.tipo))
         ));
-        tabla->setItem(fila, 2, celda(
-            QString("VRAM[%1]").arg(simbolo.direccionRAM)
-        ));
-        tabla->setItem(fila, 3, celda(
-            simbolo.inicializada ? "Sí" : "No"
-        ));
-        tabla->setItem(fila, 4, celda(
-            simbolo.valorConocido
-                ? QString::fromStdString(simbolo.valorActual)
-                : "Desconocido"
-        ));
-        tabla->setItem(fila, 5, celda(
-            simbolo.dimensionada
-                ? QString::fromStdString(Semantica::Declaraciones::obtenerDimensiones(simbolo))
-                : QString::fromStdString("NULL")
-        ));
+
+        if (simbolo.dimensionada && simbolo.totalElementos > 1) {
+            m_tablaSimbolos->setItem(fila, 2, celda(
+                modoNumerico
+                    ? QString("%1..%2 (%3)")
+                        .arg(simbolo.direccionRAM)
+                        .arg(simbolo.direccionRAM + simbolo.totalElementos - 1)
+                        .arg(simbolo.totalElementos)
+                    : QString("VRAM[%1..%2] (%3 celdas)")
+                        .arg(simbolo.direccionRAM)
+                        .arg(simbolo.direccionRAM + simbolo.totalElementos - 1)
+                        .arg(simbolo.totalElementos)
+            ));
+            m_tablaSimbolos->setItem(fila, 3, celda(
+                modoNumerico ? "0" : "Por celdas"
+            ));
+            m_tablaSimbolos->setItem(fila, 4, celda(
+                modoNumerico ? "-1" : "En ejecución (arreglo)"
+            ));
+            m_tablaSimbolos->setItem(fila, 5, celda(
+                modoNumerico
+                    ? QString::number(simbolo.totalElementos)
+                    : QString::fromStdString(Semantica::Declaraciones::obtenerDimensiones(simbolo))
+            ));
+        } else {
+            m_tablaSimbolos->setItem(fila, 2, celda(
+                modoNumerico
+                    ? QString::number(simbolo.direccionRAM)
+                    : QString("VRAM[%1]").arg(simbolo.direccionRAM)
+            ));
+            m_tablaSimbolos->setItem(fila, 3, celda(
+                modoNumerico
+                    ? (simbolo.inicializada ? "1" : "0")
+                    : (simbolo.inicializada ? "Sí" : "No")
+            ));
+            m_tablaSimbolos->setItem(fila, 4, celda(
+                simbolo.valorConocido
+                    ? QString::fromStdString(simbolo.valorActual)
+                    : (modoNumerico ? "-1" : "En ejecución")
+            ));
+            m_tablaSimbolos->setItem(fila, 5, celda(
+                modoNumerico ? "0" : "NULL"
+            ));
+        }
         ++fila;
     }
 
     if (fila == 0) {
-        tabla->insertRow(0);
-        tabla->setItem(0, 0, celda("No hay variables declaradas"));
-        tabla->setSpan(0, 0, 1, 5);
+        m_tablaSimbolos->insertRow(0);
+        m_tablaSimbolos->setItem(0, 0, celda("No hay variables declaradas"));
+        m_tablaSimbolos->setSpan(0, 0, 1, 6);
     }
-
-    prepararTabla(tabla);
-    return tabla;
 }
 
-QTableWidget* SemanticWindow::crearTablaConstantes(
+QWidget* SemanticWindow::crearTablaConstantes(
     const SemanticAnalysisResult& resultado
 ) {
-    auto* tabla = new QTableWidget(this);
-    tabla->setColumnCount(5);
-    tabla->setHorizontalHeaderLabels({
+    (void)resultado;
+    auto* panel = new QWidget(this);
+    auto* panelLayout = new QVBoxLayout(panel);
+    panelLayout->setContentsMargins(8, 8, 8, 8);
+    panelLayout->setSpacing(6);
+
+    auto* topBar = new QHBoxLayout();
+    auto* lblInfo = new QLabel("Constantes declaradas (const)", panel);
+    lblInfo->setStyleSheet("font-size: 9pt;");
+    topBar->addWidget(lblInfo);
+    topBar->addStretch();
+
+    m_chkConstantesNumericas = new QCheckBox("Modo numérico (códigos)", panel);
+    m_chkConstantesNumericas->setToolTip(
+        "Muestra los códigos internos numéricos: dirección RAM, tipo (301..305) y bandera (1/0)."
+    );
+    connect(m_chkConstantesNumericas, &QCheckBox::toggled,
+            this, &SemanticWindow::onToggleConstantesNumerico);
+    topBar->addWidget(m_chkConstantesNumericas);
+    panelLayout->addLayout(topBar);
+
+    m_tablaConstantes = new QTableWidget(panel);
+    m_tablaConstantes->setColumnCount(5);
+    m_tablaConstantes->setHorizontalHeaderLabels({
         "Identificador",
         "Tipo",
         "Valor",
         "RAM virtual",
         "Inicializada"
     });
+    prepararTabla(m_tablaConstantes);
+    poblarTablaConstantes(false);
+
+    panelLayout->addWidget(m_tablaConstantes, 1);
+    return panel;
+}
+
+void SemanticWindow::poblarTablaConstantes(bool modoNumerico) {
+    if (!m_tablaConstantes) return;
+    m_tablaConstantes->clearSpans();
+    m_tablaConstantes->setRowCount(0);
 
     int fila = 0;
-    for (const auto& entrada : resultado.estado.tablaSimbolos) {
+    for (const auto& entrada : m_resultado.estado.tablaSimbolos) {
         const auto& simbolo = entrada.second;
         if (!simbolo.esConstante) {
             continue;
         }
 
-        tabla->insertRow(fila);
-        tabla->setItem(fila, 0, celda(
-            QString::fromStdString(simbolo.id)
+        m_tablaConstantes->insertRow(fila);
+        m_tablaConstantes->setItem(fila, 0, celda(
+            modoNumerico
+                ? QString::number(simbolo.direccionRAM)
+                : QString::fromStdString(simbolo.id)
         ));
-        tabla->setItem(fila, 1, celda(
-            QString::fromStdString(
-                Semantica::tipoToString(simbolo.tipo)
-            )
+        m_tablaConstantes->setItem(fila, 1, celda(
+            modoNumerico
+                ? QString::number(Semantica::tipoACodigo(simbolo.tipo))
+                : QString::fromStdString(Semantica::tipoToString(simbolo.tipo))
         ));
-        tabla->setItem(fila, 2, celda(
+        m_tablaConstantes->setItem(fila, 2, celda(
             QString::fromStdString(simbolo.valorConstante)
         ));
-        tabla->setItem(fila, 3, celda(
-            QString("VRAM[%1]").arg(simbolo.direccionRAM)
+        m_tablaConstantes->setItem(fila, 3, celda(
+            modoNumerico
+                ? QString::number(simbolo.direccionRAM)
+                : QString("VRAM[%1]").arg(simbolo.direccionRAM)
         ));
-        tabla->setItem(fila, 4, celda(
-            simbolo.inicializada ? "Sí" : "No"
+        m_tablaConstantes->setItem(fila, 4, celda(
+            modoNumerico
+                ? (simbolo.inicializada ? "1" : "0")
+                : (simbolo.inicializada ? "Sí" : "No")
         ));
         ++fila;
     }
 
     if (fila == 0) {
-        tabla->insertRow(0);
-        tabla->setItem(0, 0, celda("No hay constantes declaradas"));
-        tabla->setSpan(0, 0, 1, 5);
+        m_tablaConstantes->insertRow(0);
+        m_tablaConstantes->setItem(0, 0, celda("No hay constantes declaradas"));
+        m_tablaConstantes->setSpan(0, 0, 1, 5);
     }
-
-    prepararTabla(tabla);
-    return tabla;
 }
 
 QWidget* SemanticWindow::crearTablaCuadruplos(
@@ -683,17 +811,45 @@ void SemanticWindow::reconstruirColumnasPilas(bool modoNumerico) {
     auto* layout = qobject_cast<QVBoxLayout*>(m_contenedorColumnasPilas->layout());
     if (!layout) return;
 
+    bool hayDimensionadas = false;
+    for (const auto& entrada : m_resultado.estado.tablaSimbolos) {
+        if (entrada.second.dimensionada) {
+            hayDimensionadas = true;
+            break;
+        }
+    }
+    if (!hayDimensionadas) {
+        for (const auto& paso : m_resultado.estado.historialPilas) {
+            if (!paso.dimensiones.empty()) {
+                hayDimensionadas = true;
+                break;
+            }
+        }
+    }
+
     auto* tabla = new QTableWidget(m_contenedorColumnasPilas);
-    tabla->setColumnCount(7);
-    tabla->setHorizontalHeaderLabels({
-        "Paso",
-        "PilaO (Operandos)",
-        "PTipos (Tipos)",
-        "POper (Operadores)",
-        "PSaltos (Saltos)",
-        "PDim (Dimensionadas)",
-        "AVAILS (Temporales)"
-    });
+    if (hayDimensionadas) {
+        tabla->setColumnCount(7);
+        tabla->setHorizontalHeaderLabels({
+            "Paso",
+            "PilaO (Operandos)",
+            "PTipos (Tipos)",
+            "POper (Operadores)",
+            "PSaltos (Saltos)",
+            "PDim (Dimensionadas)",
+            "AVAILS (Temporales)"
+        });
+    } else {
+        tabla->setColumnCount(6);
+        tabla->setHorizontalHeaderLabels({
+            "Paso",
+            "PilaO (Operandos)",
+            "PTipos (Tipos)",
+            "POper (Operadores)",
+            "PSaltos (Saltos)",
+            "AVAILS (Temporales)"
+        });
+    }
 
     std::vector<int> prevOperadores;
     std::vector<int> prevOperandos;
@@ -761,9 +917,10 @@ void SemanticWindow::reconstruirColumnasPilas(bool modoNumerico) {
         prevDimensiones = paso.dimensiones;
         prevAvails = paso.availNum;
 
+        const bool dimVacio = !hayDimensionadas || cDim.isEmpty();
         if (cOperandos.isEmpty() && cTipos.isEmpty() &&
-            cOperadores.isEmpty() && cSaltos.isEmpty() && cAvails.isEmpty()
-            ) {
+            cOperadores.isEmpty() && cSaltos.isEmpty() &&
+            dimVacio && cAvails.isEmpty()) {
             continue;
         }
 
@@ -773,15 +930,19 @@ void SemanticWindow::reconstruirColumnasPilas(bool modoNumerico) {
         tabla->setItem(fila, 2, celda(cTipos));
         tabla->setItem(fila, 3, celda(cOperadores));
         tabla->setItem(fila, 4, celda(cSaltos));
-        tabla->setItem(fila, 5, celda(cDim));
-        tabla->setItem(fila, 6, celda(cAvails));
+        if (hayDimensionadas) {
+            tabla->setItem(fila, 5, celda(cDim));
+            tabla->setItem(fila, 6, celda(cAvails));
+        } else {
+            tabla->setItem(fila, 5, celda(cAvails));
+        }
         ++fila;
     }
 
     if (fila == 0) {
         tabla->insertRow(0);
         tabla->setItem(0, 0, celda("No hubo movimientos en las pilas."));
-        tabla->setSpan(0, 0, 1, 7);
+        tabla->setSpan(0, 0, 1, hayDimensionadas ? 7 : 6);
     }
 
     prepararTabla(tabla);

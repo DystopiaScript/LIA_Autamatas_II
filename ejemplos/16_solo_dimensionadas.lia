@@ -1,0 +1,31 @@
+class ( SoloDimensionadas ) {
+    def vector[4] : int ;
+    def matriz[2][3] : int ;
+    def cubo[5][3][3] : int ;
+    def fila, columna, resultado : int ;
+
+    vector[0] = 10 ;
+    vector[1] = 20 ;
+    vector[2] = vector[0] + vector[1] ;
+    vector[3] = vector[2] * 2 ;
+    output ( "Vector 1D vector[2] y vector[3]:" , vector[2] , vector[3] ) ;
+
+    matriz[0, 0] = 5 ;
+    matriz[0, 1] = 7 ;
+    matriz[1, 2] = matriz[0, 0] + matriz[0, 1] ;
+    output ( "Matriz 2D matriz[1,2]:" , matriz[1, 2] ) ;
+
+    fila = 1 ;
+    columna = 2 ;
+    matriz[fila, columna - 1] = vector[fila] + matriz[0, 0] ;
+    output ( "Matriz con expresiones matriz[1,1]:" , matriz[1, 1] ) ;
+
+    vector[0] = 2 ;
+    resultado = vector[vector[0]] ;
+    output ( "Acceso anidado vector[vector[0]]:" , resultado ) ;
+
+    cubo[3, 2, 2] = 50 ;
+    cubo[2, 1, 0] = 25 ;
+    cubo[3, 2, 1] = cubo[3, 2, 2] + cubo[2, 1, 0] ;
+    output ( "Cubo 3D cubo[3,2,1]:" , cubo[3, 2, 1] ) ;
+}

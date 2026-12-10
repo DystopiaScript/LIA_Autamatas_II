@@ -44,6 +44,8 @@ public:
     );
 
 private slots:
+    void onToggleSimbolosNumerico(bool checked);
+    void onToggleConstantesNumerico(bool checked);
     void onToggleModoNumerico(bool checked);
     void onToggleCuadruplosNumerico(bool checked);
     void onExportarBytecode();
@@ -52,10 +54,10 @@ private slots:
 private:
     QTextEdit* crearPanel(const QString& texto);
 
-    QTableWidget* crearTablaSimbolos(
+    QWidget* crearTablaSimbolos(
         const SemanticAnalysisResult& resultado
     );
-    QTableWidget* crearTablaConstantes(
+    QWidget* crearTablaConstantes(
         const SemanticAnalysisResult& resultado
     );
     QWidget* crearTablasPilas(
@@ -65,10 +67,16 @@ private:
         const SemanticAnalysisResult& resultado
     );
 
+    void poblarTablaSimbolos(bool modoNumerico);
+    void poblarTablaConstantes(bool modoNumerico);
     void reconstruirColumnasPilas(bool modoNumerico);
     void poblarTablaCuadruplos(bool modoNumerico);
 
     SemanticAnalysisResult m_resultado;
+    QTableWidget* m_tablaSimbolos = nullptr;
+    QCheckBox* m_chkSimbolosNumericos = nullptr;
+    QTableWidget* m_tablaConstantes = nullptr;
+    QCheckBox* m_chkConstantesNumericas = nullptr;
     QWidget* m_contenedorColumnasPilas = nullptr;
     QCheckBox* m_chkModoNumerico = nullptr;
     QTableWidget* m_tablaCuadruplos = nullptr;

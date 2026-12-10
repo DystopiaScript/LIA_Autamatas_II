@@ -24,9 +24,26 @@ int main(int argc, char* argv[]) {
             std::cout << salida << std::endl;
         },
         [](const std::string& nombreVar, int tipo, std::string& outValor) -> bool {
-            std::cout << "[input " << nombreVar << " (" << Bytecode::nombreTipo(tipo) << ")]: ";
+            std::cout << "[input " << nombreVar << " (" << Bytecode::nombreTipo(tipo) << ")]: " << std::flush;
             if (!std::getline(std::cin, outValor)) {
                 return false;
+            }
+            // Limpiar \r final y posible BOM UTF-8 en Windows
+            if (outValor.size() >= 3 &&
+                static_cast<unsigned char>(outValor[0]) == 0xEF &&
+                static_cast<unsigned char>(outValor[1]) == 0xBB &&
+                static_cast<unsigned char>(outValor[2]) == 0xBF) {
+                outValor.erase(0, 3);
+            }
+            while (!outValor.empty() && (outValor.back() == '\r' || outValor.back() == '\n' || outValor.back() == ' ' || outValor.back() == '\t')) {
+                outValor.pop_back();
+            }
+            size_t inicio = 0;
+            while (inicio < outValor.size() && (outValor[inicio] == ' ' || outValor[inicio] == '\t')) {
+                ++inicio;
+            }
+            if (inicio > 0) {
+                outValor.erase(0, inicio);
             }
             return true;
         }
