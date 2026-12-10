@@ -1,0 +1,62 @@
+class ( DemoDimensionadas ) {
+    const PI : float = 3.14 ;
+    const LIMITE : int = 5 ;
+
+    def v[5], i, j, n, suma, fact : int ;
+    def m[2][3] : int ;
+    def cubo[5][3][3] : int ;
+    def radio, area : float ;
+    def activo : bool ;
+    def letra : char ;
+    def titulo : string ;
+
+    titulo = "=== DEMO COMPLETA LIA Y DIMENSIONADAS ===" ;
+    output ( titulo ) ;
+
+    radio = 2.5 ;
+    area = PI * radio * radio ;
+    letra = 'L' ;
+    activo = ( 10 > 5 ) && ! ( 3 == 4 ) ;
+    output ( "Area:" , area , "Letra:" , letra , "Activo:" , activo ) ;
+
+    input ( n ) ;
+    if ( n > 0 ) then {
+        output ( "Entrada positiva:" , n ) ;
+    else
+        n = 4 ;
+        output ( "Ajustado a:" , n ) ;
+    }
+
+    i = 0 ;
+    suma = 0 ;
+    while ( i < LIMITE ) {
+        v[i] = ( i + 1 ) * 10 ;
+        suma = suma + v[i] ;
+        i = i + 1 ;
+    }
+    output ( "Suma v[0..4] (while):" , suma , "v[2]:" , v[2] ) ;
+
+    fact = 1 ;
+    i = 1 ;
+    do
+        fact = fact * i ;
+        i = i + 1 ;
+    dowhile ( i <= n ) ;
+    m[0, 0] = fact ;
+    m[1, 2] = m[0, 0] + v[1] ;
+    output ( "Factorial m[0,0]:" , m[0, 0] , "m[1,2]:" , m[1, 2] ) ;
+
+    j = 0 ;
+    loop {
+        j = j + 1 ;
+        if ( j == 3 ) then {
+            break ;
+        }
+    }
+    output ( "Loop con break en j:" , j ) ;
+
+    cubo[3, 2, 2] = 40 ;
+    cubo[2, 1, 0] = 35 ;
+    cubo[3, 2, 1] = cubo[3, 2, 2] + cubo[2, 1, 0] ;
+    output ( "cubo[3,2,1]:" , cubo[3, 2, 1] , "Negativo:" , -j ) ;
+}

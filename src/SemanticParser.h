@@ -76,7 +76,12 @@ constexpr int OP_NUM_GOTO        = 1003; // Salto incondicional goto
 constexpr int OP_NUM_INPUT       = 1004; // Entrada de datos
 constexpr int OP_NUM_OUTPUT      = 1005; // Salida de datos
 constexpr int OP_NUM_GOTOBREAK   = 1006; // Salto goto para break
-constexpr int OP_NUM_GOTOVERDAD  = 1007; // salto condicional gotoverdadero
+constexpr int OP_NUM_GOTOVERDAD  = 1007; // Salto condicional gotoverdadero
+// Operaciones para variables dimensionadas (rango + indireccion en VRAM)
+constexpr int OP_NUM_VER         = 1008; // Verifica 0 <= indice < limite
+constexpr int OP_NUM_CARGAR_IND  = 1009; // Lectura indirecta: res = vram[vram[op1]]
+constexpr int OP_NUM_GUARDAR_IND = 1010; // Escritura indirecta: vram[vram[res]] = vram[op1]
+constexpr int OP_NUM_INPUT_IND   = 1011; // Entrada indirecta: vram[vram[res]] = input
 
 // Series de direccionamiento para PilaO
 constexpr int BASE_TEMPORALES    = 2000; // $T1 = 2001, $T2 = 2002...
@@ -222,8 +227,14 @@ struct EstadoSemantico {
     std::string idDestinoAsignacion;
     TipoDato tipoDestinoAsignacion = TipoDato::ERROR_SEMANTICO;
 
+    // Estado de indireccion para variables dimensionadas (distingue escritura vs lectura)
+    bool enLadoIzquierdoAsignacion = false;
+    bool destinoAsignacionEsArreglo = false;
+    int direccionTemporalDestinoArreglo = OPERANDO_NULO;
+    std::stack<bool> pilaEsEscrituraArreglo;
+
     int dim=0;
-    MetadataArreglo* nodoActual; 
+    MetadataArreglo* nodoActual = nullptr; 
     int base=0;
 };
 

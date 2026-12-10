@@ -187,6 +187,10 @@ int operadorACodigo(const std::string& op) {
     if (op == "output") return OP_NUM_OUTPUT;
     if (op == "gotobreak") return OP_NUM_GOTOBREAK;
     if (op == "gotoverdadero") return OP_NUM_GOTOVERDAD;
+    if (op == "VER") return OP_NUM_VER;
+    if (op == "CARGAR_IND") return OP_NUM_CARGAR_IND;
+    if (op == "GUARDAR_IND") return OP_NUM_GUARDAR_IND;
+    if (op == "INPUT_IND") return OP_NUM_INPUT_IND;
     return -1;
 }
 
@@ -216,6 +220,10 @@ std::string codigoAOperador(int cod) {
         case OP_NUM_OUTPUT: return "output";
         case OP_NUM_GOTOBREAK: return "gotobreak";
         case OP_NUM_GOTOVERDAD: return "gotoverdadero";
+        case OP_NUM_VER: return "VER";
+        case OP_NUM_CARGAR_IND: return "CARGAR_IND";
+        case OP_NUM_GUARDAR_IND: return "GUARDAR_IND";
+        case OP_NUM_INPUT_IND: return "INPUT_IND";
         default: return std::to_string(cod);
     }
 }
@@ -396,9 +404,16 @@ void registrarSimbolo(
     
     // En esta etapa no reservamos memoria real del sistema operativo. El
     // compilador construye su propio mapa de memoria abstracta: 0, 1, 2...
-    // Luego el generador de codigo o la maquina virtual puede transformar
-    // esas posiciones en offsets, celdas o direcciones reales.
-    simbolo.direccionRAM = estado.siguienteDireccionRAM++;
+    // Para variables dimensionadas reservamos `totalElementos` celdas contiguas
+    // a partir de `direccionRAM` (la direccion base) para que ningun simbolo
+    // posterior pise las celdas del arreglo.
+    const int celdasAReservar =
+        (simbolo.dimensionada && simbolo.totalElementos > 0)
+            ? simbolo.totalElementos
+            : 1;
+    simbolo.direccionRAM = estado.siguienteDireccionRAM;
+    simbolo.base = simbolo.direccionRAM;
+    estado.siguienteDireccionRAM += celdasAReservar;
     estado.tablaSimbolos.emplace(id, simbolo);
 }
 
@@ -548,6 +563,11 @@ void iniciarAsignacion(
     }
     estado.idDestinoAsignacion = idDestino;
     estado.tipoDestinoAsignacion = simbolo.tipo;
+    // Se activa al entrar al lado izquierdo de EST_ASIG para que DIM2 sepa
+    // si los corchetes pertenecen al destino (escritura) o a un FACT (lectura).
+    estado.enLadoIzquierdoAsignacion = true;
+    estado.destinoAsignacionEsArreglo = false;
+    estado.direccionTemporalDestinoArreglo = OPERANDO_NULO;
 }
 
 void validarAsignacion(
@@ -613,6 +633,7 @@ namespace Declaraciones {
 
 void iniciarDeclaracion(EstadoSemantico& estado) {
     estado.identificadoresPendientes.clear();
+    estado.declaracionesPendientes.clear();
 }
 
 void acumularIdentificador(
@@ -651,7 +672,8 @@ void crearNodo(
 
     if (array->apuntador == nullptr)
     {
-        estado.POper.push(-1);
+        // Marca de fondo falso estandar en POper mientras se construyen las dimensiones
+        estado.POper.push(OP_NUM_PAREN_ABRE);
         array->apuntador = nodo;
         array->dimensionTotal = 1;
         array->totalElementos = 1;
@@ -731,9 +753,7 @@ void calcularMultiplicadores(
 ){
     if (estado.declaracionesPendientes.empty())
     {
-        throw std::invalid_argument(
-            "[DECLARACIONES] No hay declaraciones pendientes"
-        );
+        return;
     }
 
     if (estado.declaracionesPendientes.back().apuntador == nullptr)
@@ -742,37 +762,28 @@ void calcularMultiplicadores(
     }
     
     
-    estado.POper.pop();
-    GeneracionCodigo::registrarEstadoPilas(
-        estado,
-        "Retirar marca de  fondo falso"
-    );
-    
-    declaracionPendiente* array = &estado.declaracionesPendientes.back();
-    int mult = 0;
-    int tot =0;
-    int dim = 0;
-    Semantica::MetadataArreglo* aux=array->apuntador;
-    tot = array->totalElementos;
-    dim = aux->size;
-    if (array->dimensionTotal== 1)
+    if (!estado.POper.empty() && estado.POper.top() == OP_NUM_PAREN_ABRE)
     {
-        mult = tot/dim;
-        tot = aux->multiplicador;
-        aux ->multiplicador = mult;
-
-    }else{
-        while (aux != nullptr)
-        {
-            dim = aux->size;
-
-            mult = tot / dim;
-
-            aux->multiplicador = mult;
-
-            tot = mult;            
-            aux=aux->nodoSiguiente;
-        }
+        estado.POper.pop();
+        GeneracionCodigo::registrarEstadoPilas(
+            estado,
+            "Retirar marca de fondo falso"
+        );
+    }
+    
+    // Calcula los multiplicadores de mapeo row-major (m_k = total_restante / size_k):
+    // Ej. para m[3][4] (total = 12): dim 1 tiene mult = 12/3 = 4; dim 2 tiene mult = 4/4 = 1.
+    // Asi el desplazamiento es: i * 4 + j * 1.
+    declaracionPendiente* array = &estado.declaracionesPendientes.back();
+    int tot = array->totalElementos;
+    Semantica::MetadataArreglo* aux = array->apuntador;
+    while (aux != nullptr)
+    {
+        const int dimSize = aux->size;
+        const int mult = (dimSize > 0) ? (tot / dimSize) : 1;
+        aux->multiplicador = mult;
+        tot = mult;
+        aux = aux->nodoSiguiente;
     }
     
 }
@@ -892,6 +903,11 @@ void apilarIdentificador(
     EstadoSemantico& estado,
     const std::string& id
 ) {
+    // apilarIdentificador solo ocurre en FACT (lado derecho / expresiones),
+    // nunca en el lado izquierdo de EST_ASIG. Apagamos la bandera para que
+    // `x = v[0];` trate `v[0]` como lectura (CARGAR_IND) y no como escritura.
+    estado.enLadoIzquierdoAsignacion = false;
+
     // Una variable se representa en una expresion por su direccion logica;
     // una constante se representa por su valor literal almacenado. Ambos
     // caminos apilan despues el tipo, manteniendo PilaO y PTipos alineadas.
@@ -1058,13 +1074,56 @@ void finalizarAsignacion(EstadoSemantico& estado) {
     const int resCod = estado.PilaO.top();
     estado.PilaO.pop();
     estado.PTipos.pop();
-    GeneracionCodigo::generarAsignacion(estado, numeroAOperandoRaw(resCod, estado));
+    const std::string exprRaw = numeroAOperandoRaw(resCod, estado);
+
+    if (estado.destinoAsignacionEsArreglo &&
+        estado.direccionTemporalDestinoArreglo != OPERANDO_NULO) {
+        // Escritura indirecta en variable dimensionada (v[i] = expr):
+        // direccionTemporalDestinoArreglo contiene el temporal $T_dir con la
+        // direccion exacta en VRAM (base + desplazamiento). GUARDAR_IND indica
+        // a BytecodeVM que guarde `expr` en vram[vram[$T_dir]].
+        const std::string dirRaw = numeroAOperandoRaw(
+            estado.direccionTemporalDestinoArreglo,
+            estado
+        );
+        GeneracionCodigo::generarCuadruplo(
+            estado,
+            "GUARDAR_IND",
+            exprRaw,
+            "_",
+            dirRaw
+        );
+        GeneracionCodigo::liberarTemporalAvail(estado, exprRaw);
+        GeneracionCodigo::liberarTemporalAvail(estado, dirRaw);
+        GeneracionCodigo::registrarEstadoPilas(
+            estado,
+            "ASIGNACION ARREGLO -> " + estado.idDestinoAsignacion
+        );
+    } else {
+        const Simbolo& destSim = VerificacionSemantica::buscarSimbolo(
+            estado,
+            estado.idDestinoAsignacion
+        );
+        if (destSim.dimensionada) {
+            throw std::runtime_error(
+                "[ASIGNACION] Falta indexar la variable dimensionada '" +
+                estado.idDestinoAsignacion + "'"
+            );
+        }
+        GeneracionCodigo::generarAsignacion(estado, exprRaw);
+    }
 
     estado.idDestinoAsignacion.clear();
     estado.tipoDestinoAsignacion = TipoDato::ERROR_SEMANTICO;
+    estado.enLadoIzquierdoAsignacion = false;
+    estado.destinoAsignacionEsArreglo = false;
+    estado.direccionTemporalDestinoArreglo = OPERANDO_NULO;
 }
 
 
+// [ACC_DIM_ALID] Prepara el acceso a una variable dimensionada.
+// Distingue si los corchetes pertenecen al lado izquierdo de EST_ASIG (escritura)
+// o a un FACT dentro de una expresion (lectura) usando pilaEsEscrituraArreglo.
 void almacenarId(
     EstadoSemantico& estado,
     std::string id
@@ -1076,12 +1135,22 @@ void almacenarId(
         );
     }
 
-    estado.PilaO.push(simbolo.direccionRAM);
-    estado.PTipos.push(Semantica::tipoACodigo(simbolo.tipo));
+    // Si venimos del lado izquierdo de EST_ASIG (`v[i] = ...`), ACC_ASIG_INI
+    // marco enLadoIzquierdoAsignacion = true y todavia no apilo la base en PilaO.
+    // Lo apagamos de inmediato para que cualquier acceso anidado dentro de los
+    // indices (ej. `v[a[0]] = 5;`) se trate como lectura (FACT).
+    const bool esEscritura = estado.enLadoIzquierdoAsignacion;
+    estado.enLadoIzquierdoAsignacion = false;
+    estado.pilaEsEscrituraArreglo.push(esEscritura);
+
+    if (esEscritura) {
+        estado.PilaO.push(simbolo.direccionRAM);
+        estado.PTipos.push(Semantica::tipoACodigo(simbolo.tipo));
+    }
 
     GeneracionCodigo::registrarEstadoPilas(
         estado,
-        "Guardar -> " + id
+        "Acceso arreglo (" + std::string(esEscritura ? "escritura" : "lectura") + ") -> " + id
     );
 }
 
@@ -1135,18 +1204,30 @@ void verificarDimension(
 
     const int indiceCod = estado.PilaO.top();
     const std::string indiceVis = Semantica::numeroAOperandoVisual(indiceCod, estado);
+    const std::string indiceRaw = numeroAOperandoRaw(indiceCod, estado);
 
-    // Validar rango solo si el índice es una constante literal conocida
+    // Validacion estatica (en tiempo de compilacion) si el indice es literal conocido (base 0: 0 <= i < size)
     if (!indiceVis.empty() && (std::isdigit(indiceVis[0]) || indiceVis[0] == '-')) {
         if (indiceCod > BASE_CONSTANTES) {
             const int indice = std::stoi(indiceVis);
-            if (indice < 1 || indice > n->size) {
+            if (indice < 0 || indice >= n->size) {
                 throw std::invalid_argument(
-                    "[EXPRESIONES] Indice fuera de rango"
+                    "[EXPRESIONES] Indice fuera de rango (se espera 0.." +
+                    std::to_string(n->size - 1) + ")"
                 );
             }
         }
     }
+
+    // Validacion dinamica (en tiempo de ejecucion en BytecodeVM):
+    // Emite (VER, indice, 0, size) para verificar 0 <= indice < size tambien cuando el indice es variable.
+    GeneracionCodigo::generarCuadruplo(
+        estado,
+        "VER",
+        indiceRaw,
+        "0",
+        std::to_string(n->size)
+    );
 
     if (n->nodoSiguiente != nullptr) {
         const int auxCod = estado.PilaO.top();
@@ -1248,19 +1329,45 @@ void finalizarAccesoDimensionado(
     const Simbolo& simbolo = VerificacionSemantica::buscarSimbolo(estado, name);
 
     const std::string aux1Raw = numeroAOperandoRaw(aux1Cod, estado);
-    const std::string t = GeneracionCodigo::obtenerTemporalAvail(estado);
+    const std::string tDir = GeneracionCodigo::obtenerTemporalAvail(estado);
 
+    // Calcula la direccion efectiva en VRAM: tDir = desplazamiento + direccionBase
     GeneracionCodigo::generarCuadruplo(
         estado,
         "+",
         aux1Raw,
         std::to_string(simbolo.direccionRAM),
-        t
+        tDir
     );
     GeneracionCodigo::liberarTemporalAvail(estado, aux1Raw);
 
-    GeneracionCodigo::apilarOperando(estado, t);
-    VerificacionSemantica::apilarTipo(estado, tipoArreglo);
+    bool esEscritura = false;
+    if (!estado.pilaEsEscrituraArreglo.empty()) {
+        esEscritura = estado.pilaEsEscrituraArreglo.top();
+        estado.pilaEsEscrituraArreglo.pop();
+    }
+
+    if (esEscritura) {
+        // Lado izquierdo de asignacion (`v[i] = ...`): guardamos el temporal con la
+        // direccion efectiva para que finalizarAsignacion emita GUARDAR_IND.
+        estado.destinoAsignacionEsArreglo = true;
+        estado.direccionTemporalDestinoArreglo = operandoANumero(tDir, estado);
+    } else {
+        // Lectura en expresion (`FACT`): emitimos CARGAR_IND para leer vram[vram[tDir]]
+        // hacia un temporal normal `tVal`. Asi PilaO siempre contiene VALORES y los
+        // operadores (+, *, if, output, =) no necesitan distinguir direcciones.
+        const std::string tVal = GeneracionCodigo::obtenerTemporalAvail(estado);
+        GeneracionCodigo::generarCuadruplo(
+            estado,
+            "CARGAR_IND",
+            tDir,
+            "_",
+            tVal
+        );
+        GeneracionCodigo::liberarTemporalAvail(estado, tDir);
+        GeneracionCodigo::apilarOperando(estado, tVal);
+        VerificacionSemantica::apilarTipo(estado, tipoArreglo);
+    }
 
     if (!estado.POper.empty()) {
         estado.POper.pop();
@@ -2294,6 +2401,16 @@ void ejecutarCuadruplos(EstadoSemantico& estado) {
             }
             pc++;
         }
+        else if (opNum == OP_NUM_VER || opNum == OP_NUM_CARGAR_IND ||
+                 opNum == OP_NUM_GUARDAR_IND || opNum == OP_NUM_INPUT_IND) {
+            // Las operaciones indirectas de arreglos se resuelven en BytecodeVM;
+            // en la simulacion estatica invalidamos el temporal destino si aplica.
+            if (opNum == OP_NUM_CARGAR_IND &&
+                c.resNum > BASE_TEMPORALES && c.resNum < BASE_CONSTANTES) {
+                memoriaTemporales.erase("$T" + std::to_string(c.resNum - BASE_TEMPORALES));
+            }
+            pc++;
+        }
         else {
             // Operación binaria
             auto [c1, v1] = resolverValorPorCodigo(c.op1Num, c.op1);
@@ -2374,8 +2491,15 @@ void reiniciarEstado(EstadoSemantico& estado) {
     estado.historialPilas.clear();
     estado.valoresTemporales.clear();
     estado.identificadoresPendientes.clear();
+    estado.declaracionesPendientes.clear();
     estado.idDestinoAsignacion.clear();
     estado.tipoDestinoAsignacion = TipoDato::ERROR_SEMANTICO;
+    estado.enLadoIzquierdoAsignacion = false;
+    estado.destinoAsignacionEsArreglo = false;
+    estado.direccionTemporalDestinoArreglo = OPERANDO_NULO;
+    estado.dim = 0;
+    estado.nodoActual = nullptr;
+    estado.base = 0;
     estado.siguienteDireccionRAM = 0;
     estado.siguienteTemporal = 1;
     estado.CONT = 1;
@@ -2388,6 +2512,7 @@ void reiniciarEstado(EstadoSemantico& estado) {
     while (!estado.POper.empty()) estado.POper.pop();
     while (!estado.PSaltos.empty()) estado.PSaltos.pop();
     while (!estado.PDim.empty()) estado.PDim.pop();
+    while (!estado.pilaEsEscrituraArreglo.empty()) estado.pilaEsEscrituraArreglo.pop();
     while (!estado.temporalesDisponibles.empty()) {
         estado.temporalesDisponibles.pop();
     }

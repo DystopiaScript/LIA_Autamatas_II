@@ -256,7 +256,12 @@ std::string Programa::aTexto() const {
             << escaparTexto(s.nombre) << "|"
             << s.tipo << "|"
             << (s.esConstante ? 1 : 0) << "|"
-            << escaparTexto(s.valorInicial) << "\n";
+            << escaparTexto(s.valorInicial);
+        // Sexta columna opcional para variables dimensionadas (compatible con .liac de 5 columnas)
+        if (s.totalElementos > 1) {
+            oss << "|" << s.totalElementos;
+        }
+        oss << "\n";
     }
 
     oss << "[LITERALES]\n";
@@ -312,6 +317,9 @@ bool Programa::desdeTexto(const std::string& contenido, std::string& error) {
                 s.tipo = std::stoi(campos[2]);
                 s.esConstante = (std::stoi(campos[3]) != 0);
                 s.valorInicial = desescaparTexto(campos[4]);
+                s.totalElementos = (campos.size() >= 6 && !campos[5].empty())
+                    ? std::max(1, std::stoi(campos[5]))
+                    : 1;
                 simbolos.push_back(s);
             } else if (seccion == Seccion::LITERALES) {
                 if (campos.size() < 2) {
@@ -376,14 +384,18 @@ ResultadoEjecucion VirtualMachine::ejecutar(
     std::map<int, CeldaVRAM> vram;
     std::map<int, SimboloVM> infoSimbolos;
 
-    // 1. Cargar variables y constantes en VRAM
+    // 1. Cargar variables, constantes y bloques de variables dimensionadas en VRAM
     for (const auto& s : programa.simbolos) {
-        infoSimbolos[s.direccionRAM] = s;
-        CeldaVRAM celda;
-        celda.tipo = s.tipo;
-        celda.inicializada = s.esConstante;
-        celda.valor = s.esConstante ? s.valorInicial : "";
-        vram[s.direccionRAM] = celda;
+        const int celdas = (s.totalElementos > 1) ? s.totalElementos : 1;
+        for (int offset = 0; offset < celdas; ++offset) {
+            const int dir = s.direccionRAM + offset;
+            infoSimbolos[dir] = s;
+            CeldaVRAM celda;
+            celda.tipo = s.tipo;
+            celda.inicializada = (celdas == 1 && s.esConstante);
+            celda.valor = (celdas == 1 && s.esConstante) ? s.valorInicial : "";
+            vram[dir] = celda;
+        }
     }
 
     // 2. Cargar tabla de literales en VRAM (solo lectura)
@@ -502,6 +514,64 @@ ResultadoEjecucion VirtualMachine::ejecutar(
                 }
                 bool esEnt = (a.tipo == TIPO_ENTERO || esNumeroEntero(a.valor));
                 vram[c.res] = {esEnt ? TIPO_ENTERO : TIPO_REAL, true, formatearNumero(-num, esEnt)};
+                ++pc;
+            } else if (c.coper == OP_VER) {
+                // Verifica en tiempo de ejecucion que el indice este en [limInf, limSup)
+                const CeldaVRAM& idxCelda = leerCelda(c.op1, pc);
+                const CeldaVRAM& infCelda = leerCelda(c.op2, pc);
+                const CeldaVRAM& supCelda = leerCelda(c.res, pc);
+                const int idx = std::stoi(idxCelda.valor);
+                const int limInf = std::stoi(infCelda.valor);
+                const int limSup = std::stoi(supCelda.valor);
+                if (idx < limInf || idx >= limSup) {
+                    throw std::runtime_error(
+                        "Error en cuádruplo " + std::to_string(pc) +
+                        ": índice fuera de rango (" + std::to_string(idx) +
+                        ", rango válido: " + std::to_string(limInf) + ".." +
+                        std::to_string(limSup - 1) + ")"
+                    );
+                }
+                ++pc;
+            } else if (c.coper == OP_CARGAR_IND) {
+                // Lectura indirecta: op1 contiene un temporal con la direccion de la celda en VRAM
+                const CeldaVRAM& dirCelda = leerCelda(c.op1, pc);
+                const int dirEfectiva = std::stoi(dirCelda.valor);
+                const CeldaVRAM& dato = leerCelda(dirEfectiva, pc);
+                vram[c.res] = dato;
+                ++pc;
+            } else if (c.coper == OP_GUARDAR_IND) {
+                // Escritura indirecta: res contiene el temporal con la direccion efectiva en VRAM
+                const CeldaVRAM& origen = leerCelda(c.op1, pc);
+                const CeldaVRAM& dirCelda = leerCelda(c.res, pc);
+                const int dirEfectiva = std::stoi(dirCelda.valor);
+                CeldaVRAM& destino = vram[dirEfectiva];
+                if (destino.tipo == 0) {
+                    destino.tipo = origen.tipo;
+                }
+                destino.valor = origen.valor;
+                destino.inicializada = true;
+                ++pc;
+            } else if (c.coper == OP_INPUT_IND) {
+                // Entrada indirecta hacia la celda apuntada por vram[c.res]
+                const CeldaVRAM& dirCelda = leerCelda(c.res, pc);
+                const int dirEfectiva = std::stoi(dirCelda.valor);
+                std::string nombreVar = "@" + std::to_string(dirEfectiva);
+                int tipoVar = TIPO_ENTERO;
+                auto itSim = infoSimbolos.find(dirEfectiva);
+                if (itSim != infoSimbolos.end()) {
+                    nombreVar = itSim->second.nombre;
+                    tipoVar = itSim->second.tipo;
+                }
+                std::string entrada;
+                if (!onInput || !onInput(nombreVar, tipoVar, entrada)) {
+                    throw std::runtime_error(
+                        "Ejecución cancelada al solicitar entrada para '" + nombreVar + "'"
+                    );
+                }
+                CeldaVRAM& destino = vram[dirEfectiva];
+                destino.tipo = tipoVar;
+                destino.valor = entrada;
+                destino.inicializada = true;
                 ++pc;
             } else {
                 const CeldaVRAM& a = leerCelda(c.op1, pc);

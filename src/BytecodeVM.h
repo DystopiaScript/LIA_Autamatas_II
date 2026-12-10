@@ -38,6 +38,11 @@ constexpr int OP_INPUT       = 1004;
 constexpr int OP_OUTPUT      = 1005;
 constexpr int OP_GOTOBREAK   = 1006;
 constexpr int OP_GOTOVERDAD  = 1007;
+// Operaciones para variables dimensionadas (verificacion de rango e indireccion en VRAM)
+constexpr int OP_VER         = 1008; // Valida 0 <= vram[op1] < vram[res]
+constexpr int OP_CARGAR_IND  = 1009; // Lectura indirecta: vram[res] = vram[vram[op1]]
+constexpr int OP_GUARDAR_IND = 1010; // Escritura indirecta: vram[vram[res]] = vram[op1]
+constexpr int OP_INPUT_IND   = 1011; // Lectura de consola hacia celda apuntada: vram[vram[res]] = entrada
 
 constexpr int BASE_TEMPORALES = 2000;
 constexpr int BASE_CONSTANTES = 3000;
@@ -49,6 +54,7 @@ struct SimboloVM {
     int tipo = TIPO_ENTERO;
     bool esConstante = false;
     std::string valorInicial;
+    int totalElementos = 1; // 1 = escalar; >1 = cantidad total de celdas contiguas en VRAM
 };
 
 struct CuadruploVM {

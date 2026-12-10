@@ -125,6 +125,9 @@ Bytecode::Programa construirProgramaBytecode(const Semantica::EstadoSemantico& e
         s.tipo = Semantica::tipoACodigo(sim.tipo);
         s.esConstante = sim.esConstante;
         s.valorInicial = sim.esConstante ? sim.valorConstante : "";
+        s.totalElementos = (sim.dimensionada && sim.totalElementos > 0)
+            ? sim.totalElementos
+            : 1;
         prog.simbolos.push_back(s);
     }
     prog.literales = estado.tablaLiterales;
