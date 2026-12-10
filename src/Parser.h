@@ -67,17 +67,16 @@ enum AccionSemantica {
     ACC_CONST_FIN    = 406, // Registra la constante con el literal evaluado
     ACC_DIM_NODO     = 437, // Crea los nodos en variables dimensionadas
     ACC_DIM_INT      = 438, // Verificar dimensiones validas
-    ACC_DIM_MULT     = 439, // Calcula las multiplicadores en variables dimensionadas
-    ACC_DIM_RBT      = 440, // Reinicia todos los valores para las siguientes variables dimensionadas
+    ACC_DIM_MULT     = 439, // Calcula las multiplicadores de los nodos en variables dimensionadas
 
     // Asignación
     ACC_ASIG_INI     = 407, // Valida variable destino de la asignación
-    ACC_ASIG_FIN     = 408, // Emite cuádruplo '=' final
-    ACC_DIM_ALID     = 441, // Almacena el id de una variable y verifica que sea dimensionada
-    ACC_DIM_INID     = 442,
-    ACC_DIM_VDIM     = 443,
-    ACC_DIM_SDIM     = 444,
-    ACC_DIM_FDIM     = 445,
+    ACC_ASIG_FIN     = 408, // Emite cuádruplo '=' final|
+    ACC_DIM_ALID     = 440, // Almacena el id de una variable y verifica que sea dimensionada
+    ACC_DIM_INID     = 441, // Verifica los rangos de las dimensiones en las variables dimensionadas
+    ACC_DIM_VDIM     = 442, // Verifica que la cantidad de dimensiones corresponda con la cantidad declarada en la variable
+    ACC_DIM_SDIM     = 443, // Avanza al siguiente nodo y actualiza la dimension
+    ACC_DIM_FDIM     = 444, // Guarda la dirección obtenida en la pila de operandos
 
     // Control de flujo (if, while, do-while, loop, break)
     ACC_IF_COND      = 409, // Emite gotofalso del if

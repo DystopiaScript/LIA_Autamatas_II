@@ -572,9 +572,6 @@ void Parser::ejecutarAccionSemantica(int codigoAccion) {
         case ACC_DIM_MULT:
             Declaraciones::calcularMultiplicadores(estadoSemantico);
             break;
-        case ACC_DIM_RBT:
-            Declaraciones::reiniciarDimension(estadoSemantico);
-            break;
 
         // --- 2. Asignacion: valida destino y emite cuadruplo '=' ---
         case ACC_ASIG_INI:

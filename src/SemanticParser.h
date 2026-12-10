@@ -81,6 +81,7 @@ constexpr int OP_NUM_GOTOVERDAD  = 1007; // salto condicional gotoverdadero
 // Series de direccionamiento para PilaO
 constexpr int BASE_TEMPORALES    = 2000; // $T1 = 2001, $T2 = 2002...
 constexpr int BASE_CONSTANTES    = 3000; // Literales = 3001, 3002...
+//constexpr int BASE_DIRECCIONES   = 6000; // Direcciones de memoria en variables dimensionadas
 constexpr int OPERANDO_NULO      = -1;   // Operando vacio (_)
 
 int operadorACodigo(const std::string& op);
@@ -98,7 +99,7 @@ struct MetadataArreglo {
     int multiplicador = 0;
     int suma = 0;
     int numeroDimension = 1;
-    int size = 0;
+    int size = 1;
     Semantica::MetadataArreglo* nodoSiguiente = nullptr;
 };
 
@@ -222,7 +223,8 @@ struct EstadoSemantico {
     TipoDato tipoDestinoAsignacion = TipoDato::ERROR_SEMANTICO;
 
     int dim=0;
-    MetadataArreglo* nodoActual;
+    MetadataArreglo* nodoActual; 
+    int base=0;
 };
 
 std::string tipoToString(TipoDato tipo);

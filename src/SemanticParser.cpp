@@ -690,9 +690,9 @@ void verificarEntero(
         );
     }
 
-    int ls = 0;
-    int res=0;
-    int tot=0;
+    int ls = 1;
+    int res=1;
+    int tot=1;
 
     try
     {
@@ -705,10 +705,10 @@ void verificarEntero(
         );
     }
     
-    if (ls < 0 )
+    if (ls <= 0 )
     {
         throw std::invalid_argument(
-            "[DECLARACIONES] Rango invalido para una dimensión"
+            "[DECLARACIONES] Rango invalido para una dimensión (mayor a 0)"
         );
     }
 
@@ -776,23 +776,7 @@ void calcularMultiplicadores(
     }
     
 }
-
-void reiniciarDimension(
-    EstadoSemantico& estado
-){
-    if (estado.declaracionesPendientes.empty())
-    {
-        throw std::invalid_argument(
-            "[DECLARACIONES] No hay declaraciones pendientes"
-        );
-    }
-
-    declaracionPendiente* array = &estado.declaracionesPendientes.back();
-    //array->totalElementos=1;
-    //array->dimensionTotal=0;
-
-    
-}
+//Para imprimir las dimensiones en la interfaz gráfica
 std::string obtenerDimensiones(
     Simbolo simbolo
 ){ 
@@ -1156,7 +1140,7 @@ void verificarDimension(
     if (!indiceVis.empty() && (std::isdigit(indiceVis[0]) || indiceVis[0] == '-')) {
         if (indiceCod > BASE_CONSTANTES) {
             const int indice = std::stoi(indiceVis);
-            if (indice < 0 || indice >= n->size) {
+            if (indice < 1 || indice > n->size) {
                 throw std::invalid_argument(
                     "[EXPRESIONES] Indice fuera de rango"
                 );
@@ -1233,7 +1217,7 @@ void siguienteDimension(
     if (!estado.PDim.empty()) {
         estado.PDim.top() = estado.dim;
     }
-    GeneracionCodigo::registrarEstadoPilas(estado, "");
+    GeneracionCodigo::registrarEstadoPilas(estado, "Actualiza la dimensión del tope de la pila de dimensiones");
 }
 
 void finalizarAccesoDimensionado(
@@ -1308,7 +1292,7 @@ void finalizarAccesoDimensionado(
         estado.nodoActual = nullptr;
     }
 
-    GeneracionCodigo::registrarEstadoPilas(estado, "");
+    GeneracionCodigo::registrarEstadoPilas(estado, "Vaciar las pilas");
 }
 
 } // namespace Expresiones
