@@ -10,7 +10,6 @@
 #include <QString>
 #include "Lexer.h"
 #include "Parser.h"
-#include "SemanticAnalysis.h"
 
 class SemanticWindow;
 class MainWindow : public QMainWindow {
@@ -233,6 +232,11 @@ private:
      * - La pila de ejecución (traza) del análisis predictivo, paso a paso
      */
     void actualizarPanelSintaxis();
+
+    /**
+     * @brief Marca en rojo en el editor las líneas con errores léxicos o sintácticos.
+     */
+    void resaltarLineasConError();
 
     /**
      * @brief Limpia todos los paneles de resultados

@@ -18,6 +18,9 @@
 
 #include <QDialog>
 #include <QString>
+#include <string>
+#include <vector>
+#include "SemanticParser.h"
 
 class QTabWidget;
 class QTextEdit;
@@ -25,7 +28,11 @@ class QTableWidget;
 class QWidget;
 class QCheckBox;
 
-struct SemanticAnalysisResult;
+struct SemanticAnalysisResult {
+    Semantica::EstadoSemantico estado;
+    std::vector<std::string> errores;
+    bool correcto = false;
+};
 
 class SemanticWindow : public QDialog {
     Q_OBJECT
@@ -37,29 +44,43 @@ public:
     );
 
 private slots:
+    void onToggleSimbolosNumerico(bool checked);
+    void onToggleConstantesNumerico(bool checked);
     void onToggleModoNumerico(bool checked);
+    void onToggleCuadruplosNumerico(bool checked);
+    void onExportarBytecode();
+    void onEjecutarBytecode();
 
 private:
     QTextEdit* crearPanel(const QString& texto);
 
-    QTableWidget* crearTablaSimbolos(
+    QWidget* crearTablaSimbolos(
         const SemanticAnalysisResult& resultado
     );
-    QTableWidget* crearTablaConstantes(
+    QWidget* crearTablaConstantes(
         const SemanticAnalysisResult& resultado
     );
     QWidget* crearTablasPilas(
         const SemanticAnalysisResult& resultado
     );
-    QTableWidget* crearTablaCuadruplos(
+    QWidget* crearTablaCuadruplos(
         const SemanticAnalysisResult& resultado
     );
 
+    void poblarTablaSimbolos(bool modoNumerico);
+    void poblarTablaConstantes(bool modoNumerico);
     void reconstruirColumnasPilas(bool modoNumerico);
+    void poblarTablaCuadruplos(bool modoNumerico);
 
-    const SemanticAnalysisResult& m_resultado;
+    SemanticAnalysisResult m_resultado;
+    QTableWidget* m_tablaSimbolos = nullptr;
+    QCheckBox* m_chkSimbolosNumericos = nullptr;
+    QTableWidget* m_tablaConstantes = nullptr;
+    QCheckBox* m_chkConstantesNumericas = nullptr;
     QWidget* m_contenedorColumnasPilas = nullptr;
     QCheckBox* m_chkModoNumerico = nullptr;
+    QTableWidget* m_tablaCuadruplos = nullptr;
+    QCheckBox* m_chkCuadruplosNumericos = nullptr;
 };
 
 #endif // SEMANTIC_WINDOW_H

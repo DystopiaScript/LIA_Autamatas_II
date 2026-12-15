@@ -7,6 +7,8 @@
 #include <sstream>
 #include <stdexcept>
 #include <utility>
+#include <iostream>
+#include <string>
 
 namespace Semantica {
 
@@ -177,11 +179,18 @@ int operadorACodigo(const std::string& op) {
     if (op == "&&" || op == "and") return OP_NUM_AND;
     if (op == "||" || op == "or") return OP_NUM_OR;
     if (op == "(") return OP_NUM_PAREN_ABRE;
+    //if (op == "[") return OP_NUM_CORCH_ABRE;
     if (op == "NEG") return OP_NUM_NEG;
     if (op == "gotofalso") return OP_NUM_GOTOFALSO;
     if (op == "goto") return OP_NUM_GOTO;
     if (op == "input") return OP_NUM_INPUT;
     if (op == "output") return OP_NUM_OUTPUT;
+    if (op == "gotobreak") return OP_NUM_GOTOBREAK;
+    if (op == "gotoverdadero") return OP_NUM_GOTOVERDAD;
+    if (op == "VER") return OP_NUM_VER;
+    if (op == "CARGAR_IND") return OP_NUM_CARGAR_IND;
+    if (op == "GUARDAR_IND") return OP_NUM_GUARDAR_IND;
+    if (op == "INPUT_IND") return OP_NUM_INPUT_IND;
     return -1;
 }
 
@@ -203,11 +212,18 @@ std::string codigoAOperador(int cod) {
         case OP_NUM_AND: return "&&";
         case OP_NUM_OR: return "||";
         case OP_NUM_PAREN_ABRE: return "(";
+        //case OP_NUM_CORCH_ABRE: return "[";
         case OP_NUM_NEG: return "NEG";
         case OP_NUM_GOTOFALSO: return "gotofalso";
         case OP_NUM_GOTO: return "goto";
         case OP_NUM_INPUT: return "input";
         case OP_NUM_OUTPUT: return "output";
+        case OP_NUM_GOTOBREAK: return "gotobreak";
+        case OP_NUM_GOTOVERDAD: return "gotoverdadero";
+        case OP_NUM_VER: return "VER";
+        case OP_NUM_CARGAR_IND: return "CARGAR_IND";
+        case OP_NUM_GUARDAR_IND: return "GUARDAR_IND";
+        case OP_NUM_INPUT_IND: return "INPUT_IND";
         default: return std::to_string(cod);
     }
 }
@@ -357,7 +373,8 @@ namespace VerificacionSemantica {
 void registrarSimbolo(
     EstadoSemantico& estado,
     const std::string& id,
-    TipoDato tipo
+    TipoDato tipo, 
+    int& pos
 ) {
     if (id.empty() || tipo == TipoDato::ERROR_SEMANTICO) {
         throw std::invalid_argument(
@@ -374,11 +391,29 @@ void registrarSimbolo(
     Simbolo simbolo;
     simbolo.id = id;
     simbolo.tipo = tipo;
+    if (estado.declaracionesPendientes.at(pos).apuntador==nullptr &&
+        estado.declaracionesPendientes.at(pos).dimensionTotal == 0)
+    {
+        simbolo.apuntador = nullptr;
+    }else{
+        simbolo.apuntador = estado.declaracionesPendientes.at(pos).apuntador;
+        simbolo.dimensionada = true;
+        simbolo.dimensionTotal=estado.declaracionesPendientes.at(pos).dimensionTotal;
+        simbolo.totalElementos=estado.declaracionesPendientes.at(pos).totalElementos;
+    }
+    
     // En esta etapa no reservamos memoria real del sistema operativo. El
     // compilador construye su propio mapa de memoria abstracta: 0, 1, 2...
-    // Luego el generador de codigo o la maquina virtual puede transformar
-    // esas posiciones en offsets, celdas o direcciones reales.
-    simbolo.direccionRAM = estado.siguienteDireccionRAM++;
+    // Para variables dimensionadas reservamos `totalElementos` celdas contiguas
+    // a partir de `direccionRAM` (la direccion base) para que ningun simbolo
+    // posterior pise las celdas del arreglo.
+    const int celdasAReservar =
+        (simbolo.dimensionada && simbolo.totalElementos > 0)
+            ? simbolo.totalElementos
+            : 1;
+    simbolo.direccionRAM = estado.siguienteDireccionRAM;
+    simbolo.base = simbolo.direccionRAM;
+    estado.siguienteDireccionRAM += celdasAReservar;
     estado.tablaSimbolos.emplace(id, simbolo);
 }
 
@@ -528,6 +563,11 @@ void iniciarAsignacion(
     }
     estado.idDestinoAsignacion = idDestino;
     estado.tipoDestinoAsignacion = simbolo.tipo;
+    // Se activa al entrar al lado izquierdo de EST_ASIG para que DIM2 sepa
+    // si los corchetes pertenecen al destino (escritura) o a un FACT (lectura).
+    estado.enLadoIzquierdoAsignacion = true;
+    estado.destinoAsignacionEsArreglo = false;
+    estado.direccionTemporalDestinoArreglo = OPERANDO_NULO;
 }
 
 void validarAsignacion(
@@ -558,10 +598,13 @@ void registrarDeclaracion(
     EstadoSemantico& estado,
     TipoDato tipo
 ) {
+    int c=0;
     for (const std::string& id : estado.identificadoresPendientes) {
-        registrarSimbolo(estado, id, tipo);
+        registrarSimbolo(estado, id, tipo, c);
+        c++;
     }
     estado.identificadoresPendientes.clear();
+    estado.declaracionesPendientes.clear();
 }
 
 } // namespace VerificacionSemantica
@@ -590,6 +633,7 @@ namespace Declaraciones {
 
 void iniciarDeclaracion(EstadoSemantico& estado) {
     estado.identificadoresPendientes.clear();
+    estado.declaracionesPendientes.clear();
 }
 
 void acumularIdentificador(
@@ -602,6 +646,8 @@ void acumularIdentificador(
         );
     }
     VerificacionSemantica::acumularIdentificadorDeclaracion(estado, id);
+    Semantica::declaracionPendiente var {id, nullptr, 0, 0};
+    estado.declaracionesPendientes.push_back(var);
 }
 
 void declararVariables(
@@ -609,6 +655,156 @@ void declararVariables(
     TipoDato tipo
 ) {
     VerificacionSemantica::registrarDeclaracion(estado, tipo);
+}
+
+void crearNodo(
+    EstadoSemantico& estado
+){
+    if (estado.declaracionesPendientes.empty())
+    {
+        throw std::invalid_argument(
+            "[DECLARACIONES] No hay declaraciones pendientes"
+        );
+    }
+    
+    declaracionPendiente* array = &estado.declaracionesPendientes.back();
+    Semantica::MetadataArreglo* nodo = new Semantica::MetadataArreglo{};
+
+    if (array->apuntador == nullptr)
+    {
+        // Marca de fondo falso estandar en POper mientras se construyen las dimensiones
+        estado.POper.push(OP_NUM_PAREN_ABRE);
+        array->apuntador = nodo;
+        array->dimensionTotal = 1;
+        array->totalElementos = 1;
+        nodo->numeroDimension = 1;
+        GeneracionCodigo::registrarEstadoPilas(
+            estado,
+            "Marca de fondo falso"
+        );
+    }else{
+        Semantica::MetadataArreglo* aux = array->apuntador;
+        while (aux->nodoSiguiente != nullptr)
+        {
+            aux = aux->nodoSiguiente;
+        }
+        aux->nodoSiguiente = nodo;
+        array->dimensionTotal++;
+        nodo->numeroDimension = array->dimensionTotal;
+    }
+}
+
+void verificarEntero(
+    EstadoSemantico& estado,
+    std::string& valor
+){
+    if (estado.declaracionesPendientes.empty())
+    {
+        throw std::invalid_argument(
+            "[DECLARACIONES] No hay declaraciones pendientes"
+        );
+    }
+    
+    if (valor.empty())
+    {
+        throw std::invalid_argument(
+            "[DECLARACIONES] Datos invalidos para una dimensión "+valor
+        );
+    }
+
+    int ls = 1;
+    int res=1;
+    int tot=1;
+
+    try
+    {
+        ls = std::stoi(valor);
+    }
+    catch(std::invalid_argument& e)
+    {
+        throw std::invalid_argument(
+            "[DECLARACIONES] Dimensión de ser entera "+valor
+        );
+    }
+    
+    if (ls <= 0 )
+    {
+        throw std::invalid_argument(
+            "[DECLARACIONES] Rango invalido para una dimensión (mayor a 0)"
+        );
+    }
+
+    declaracionPendiente* array = &estado.declaracionesPendientes.back();
+
+    Semantica::MetadataArreglo* aux=array->apuntador;
+    while (aux->nodoSiguiente != nullptr)
+    {
+        aux = aux->nodoSiguiente;
+    }
+    
+    aux->size=ls;
+    tot = array->totalElementos;
+    res = tot * ls;
+    array->totalElementos = res;
+}
+
+void calcularMultiplicadores(
+    EstadoSemantico& estado
+){
+    if (estado.declaracionesPendientes.empty())
+    {
+        return;
+    }
+
+    if (estado.declaracionesPendientes.back().apuntador == nullptr)
+    {
+        return;
+    }
+    
+    
+    if (!estado.POper.empty() && estado.POper.top() == OP_NUM_PAREN_ABRE)
+    {
+        estado.POper.pop();
+        GeneracionCodigo::registrarEstadoPilas(
+            estado,
+            "Retirar marca de fondo falso"
+        );
+    }
+    
+    // Calcula los multiplicadores de mapeo row-major (m_k = total_restante / size_k):
+    // Ej. para m[3][4] (total = 12): dim 1 tiene mult = 12/3 = 4; dim 2 tiene mult = 4/4 = 1.
+    // Asi el desplazamiento es: i * 4 + j * 1.
+    declaracionPendiente* array = &estado.declaracionesPendientes.back();
+    int tot = array->totalElementos;
+    Semantica::MetadataArreglo* aux = array->apuntador;
+    while (aux != nullptr)
+    {
+        const int dimSize = aux->size;
+        const int mult = (dimSize > 0) ? (tot / dimSize) : 1;
+        aux->multiplicador = mult;
+        tot = mult;
+        aux = aux->nodoSiguiente;
+    }
+    
+}
+//Para imprimir las dimensiones en la interfaz gráfica
+std::string obtenerDimensiones(
+    Simbolo simbolo
+){ 
+    std::string dim="";
+    if (simbolo.apuntador == nullptr)
+    {
+        return dim;
+    }else{
+        Semantica::MetadataArreglo* aux=simbolo.apuntador;
+        while (aux != nullptr)
+        {
+            dim += ("["+std::to_string(aux->size) + "]");
+            aux = aux->nodoSiguiente;
+        }
+    }
+    return dim;
+        
 }
 
 void declararConstante(
@@ -707,6 +903,11 @@ void apilarIdentificador(
     EstadoSemantico& estado,
     const std::string& id
 ) {
+    // apilarIdentificador solo ocurre en FACT (lado derecho / expresiones),
+    // nunca en el lado izquierdo de EST_ASIG. Apagamos la bandera para que
+    // `x = v[0];` trate `v[0]` como lectura (CARGAR_IND) y no como escritura.
+    estado.enLadoIzquierdoAsignacion = false;
+
     // Una variable se representa en una expresion por su direccion logica;
     // una constante se representa por su valor literal almacenado. Ambos
     // caminos apilan despues el tipo, manteniendo PilaO y PTipos alineadas.
@@ -782,6 +983,9 @@ void recibirOperadorUnario(
 void abrirParentesis(EstadoSemantico& estado) {
     GeneracionCodigo::abrirParentesis(estado);
 }
+void abrirCorchete(EstadoSemantico& estado){
+    GeneracionCodigo::abrirCorchete(estado);
+}
 
 void cerrarParentesis(EstadoSemantico& estado) {
     while (!estado.POper.empty() && estado.POper.top() != OP_NUM_PAREN_ABRE) {
@@ -796,6 +1000,21 @@ void cerrarParentesis(EstadoSemantico& estado) {
     }
     estado.POper.pop();
 }
+
+
+/*void cerrarCorchete(EstadoSemantico& estado) {
+    while (!estado.POper.empty() && estado.POper.top() != OP_NUM_CORCH_ABRE) {
+        const int codOp = estado.POper.top();
+        estado.POper.pop();
+        reducirOperadorPendiente(estado, codigoAOperador(codOp));
+    }
+    if (estado.POper.empty()) {
+        throw std::logic_error(
+            "[EXPRESIONES] Corchete de cierre sin marca de apertura"
+        );
+    }
+    estado.POper.pop();
+}*/
 
 void finalizarOperacionPendiente(EstadoSemantico& estado) {
     while (!estado.POper.empty() && estado.POper.top() != OP_NUM_PAREN_ABRE) {
@@ -855,10 +1074,328 @@ void finalizarAsignacion(EstadoSemantico& estado) {
     const int resCod = estado.PilaO.top();
     estado.PilaO.pop();
     estado.PTipos.pop();
-    GeneracionCodigo::generarAsignacion(estado, numeroAOperandoRaw(resCod, estado));
+    const std::string exprRaw = numeroAOperandoRaw(resCod, estado);
+
+    if (estado.destinoAsignacionEsArreglo &&
+        estado.direccionTemporalDestinoArreglo != OPERANDO_NULO) {
+        // Escritura indirecta en variable dimensionada (v[i] = expr):
+        // direccionTemporalDestinoArreglo contiene el temporal $T_dir con la
+        // direccion exacta en VRAM (base + desplazamiento). GUARDAR_IND indica
+        // a BytecodeVM que guarde `expr` en vram[vram[$T_dir]].
+        const std::string dirRaw = numeroAOperandoRaw(
+            estado.direccionTemporalDestinoArreglo,
+            estado
+        );
+        GeneracionCodigo::generarCuadruplo(
+            estado,
+            "GUARDAR_IND",
+            exprRaw,
+            "_",
+            dirRaw
+        );
+        GeneracionCodigo::liberarTemporalAvail(estado, exprRaw);
+        GeneracionCodigo::liberarTemporalAvail(estado, dirRaw);
+        GeneracionCodigo::registrarEstadoPilas(
+            estado,
+            "ASIGNACION ARREGLO -> " + estado.idDestinoAsignacion
+        );
+    } else {
+        const Simbolo& destSim = VerificacionSemantica::buscarSimbolo(
+            estado,
+            estado.idDestinoAsignacion
+        );
+        if (destSim.dimensionada) {
+            throw std::runtime_error(
+                "[ASIGNACION] Falta indexar la variable dimensionada '" +
+                estado.idDestinoAsignacion + "'"
+            );
+        }
+        GeneracionCodigo::generarAsignacion(estado, exprRaw);
+    }
 
     estado.idDestinoAsignacion.clear();
     estado.tipoDestinoAsignacion = TipoDato::ERROR_SEMANTICO;
+    estado.enLadoIzquierdoAsignacion = false;
+    estado.destinoAsignacionEsArreglo = false;
+    estado.direccionTemporalDestinoArreglo = OPERANDO_NULO;
+}
+
+
+// [ACC_DIM_ALID] Prepara el acceso a una variable dimensionada.
+// Distingue si los corchetes pertenecen al lado izquierdo de EST_ASIG (escritura)
+// o a un FACT dentro de una expresion (lectura) usando pilaEsEscrituraArreglo.
+void almacenarId(
+    EstadoSemantico& estado,
+    std::string id
+) {
+    const Simbolo& simbolo = VerificacionSemantica::buscarSimbolo(estado, id);
+    if (simbolo.apuntador == nullptr) {
+        throw std::invalid_argument(
+            "[EXPRESIONES] La variable no es dimensionada"
+        );
+    }
+
+    // Si venimos del lado izquierdo de EST_ASIG (`v[i] = ...`), ACC_ASIG_INI
+    // marco enLadoIzquierdoAsignacion = true y todavia no apilo la base en PilaO.
+    // Lo apagamos de inmediato para que cualquier acceso anidado dentro de los
+    // indices (ej. `v[a[0]] = 5;`) se trate como lectura (FACT).
+    const bool esEscritura = estado.enLadoIzquierdoAsignacion;
+    estado.enLadoIzquierdoAsignacion = false;
+    estado.pilaEsEscrituraArreglo.push(esEscritura);
+
+    if (esEscritura) {
+        estado.PilaO.push(simbolo.direccionRAM);
+        estado.PTipos.push(Semantica::tipoACodigo(simbolo.tipo));
+    }
+
+    GeneracionCodigo::registrarEstadoPilas(
+        estado,
+        "Acceso arreglo (" + std::string(esEscritura ? "escritura" : "lectura") + ") -> " + id
+    );
+}
+
+void iniciarDimension(
+    EstadoSemantico& estado
+) {
+    estado.dim = 1;
+    std::string name;
+
+    const int cod = estado.PilaO.top();
+    for (const auto& [id, sim] : estado.tablaSimbolos) {
+        if (sim.direccionRAM == cod) {
+            name = sim.id;
+            break;
+        }
+    }
+
+    const Simbolo& simbolo = VerificacionSemantica::buscarSimbolo(estado, name);
+    estado.nodoActual = simbolo.apuntador;
+
+    estado.POper.push(OP_NUM_PAREN_ABRE);
+    estado.PDim.push(cod);
+    estado.PDim.push(estado.dim);
+    GeneracionCodigo::registrarEstadoPilas(
+        estado,
+        "Iniciar dimensionado " + name + " (dim " + std::to_string(estado.dim) + ")"
+    );
+}
+
+void verificarDimension(
+    EstadoSemantico& estado
+) {
+    Semantica::MetadataArreglo* n = estado.nodoActual;
+
+    if (n == nullptr) {
+        throw std::invalid_argument(
+            "[EXPRESIONES] Exceso de dimensiones en el arreglo"
+        );
+    }
+
+    if (estado.PTipos.empty() ||
+        estado.PTipos.top() != Semantica::tipoACodigo(TipoDato::ENTERO)) {
+        throw std::invalid_argument(
+            "[EXPRESIONES] Indice debe ser numero entero"
+        );
+    }
+
+    const int indiceCod = estado.PilaO.top();
+    const std::string indiceVis = Semantica::numeroAOperandoVisual(indiceCod, estado);
+    const std::string indiceRaw = numeroAOperandoRaw(indiceCod, estado);
+
+    // Validacion estatica (en tiempo de compilacion) si el indice es literal conocido (base 0: 0 <= i < size)
+    if (!indiceVis.empty() && (std::isdigit(indiceVis[0]) || indiceVis[0] == '-')) {
+        if (indiceCod > BASE_CONSTANTES) {
+            const int indice = std::stoi(indiceVis);
+            if (indice < 0 || indice >= n->size) {
+                throw std::invalid_argument(
+                    "[EXPRESIONES] Indice fuera de rango (se espera 0.." +
+                    std::to_string(n->size - 1) + ")"
+                );
+            }
+        }
+    }
+
+    // Validacion dinamica (en tiempo de ejecucion en BytecodeVM):
+    // Emite (VER, indice, 0, size) para verificar 0 <= indice < size tambien cuando el indice es variable.
+    GeneracionCodigo::generarCuadruplo(
+        estado,
+        "VER",
+        indiceRaw,
+        "0",
+        std::to_string(n->size)
+    );
+
+    if (n->nodoSiguiente != nullptr) {
+        const int auxCod = estado.PilaO.top();
+        estado.PilaO.pop();
+        estado.PTipos.pop();
+
+        const std::string op1Raw = numeroAOperandoRaw(auxCod, estado);
+        const std::string t = GeneracionCodigo::obtenerTemporalAvail(estado);
+
+        GeneracionCodigo::generarCuadruplo(
+            estado,
+            "*",
+            op1Raw,
+            std::to_string(n->multiplicador),
+            t
+        );
+        GeneracionCodigo::liberarTemporalAvail(estado, op1Raw);
+
+        GeneracionCodigo::apilarOperando(estado, t);
+        VerificacionSemantica::apilarTipo(estado, TipoDato::ENTERO);
+        GeneracionCodigo::registrarEstadoPilas(estado, "");
+    }
+
+    if (estado.dim > 1) {
+        const int aux2Cod = estado.PilaO.top();
+        estado.PilaO.pop();
+        estado.PTipos.pop();
+
+        const int aux1Cod = estado.PilaO.top();
+        estado.PilaO.pop();
+        estado.PTipos.pop();
+
+        const std::string aux1Raw = numeroAOperandoRaw(aux1Cod, estado);
+        const std::string aux2Raw = numeroAOperandoRaw(aux2Cod, estado);
+        const std::string t = GeneracionCodigo::obtenerTemporalAvail(estado);
+
+        GeneracionCodigo::generarCuadruplo(
+            estado,
+            "+",
+            aux1Raw,
+            aux2Raw,
+            t
+        );
+        GeneracionCodigo::liberarTemporalAvail(estado, aux1Raw);
+        GeneracionCodigo::liberarTemporalAvail(estado, aux2Raw);
+
+        GeneracionCodigo::apilarOperando(estado, t);
+        VerificacionSemantica::apilarTipo(estado, TipoDato::ENTERO);
+        GeneracionCodigo::registrarEstadoPilas(estado, "");
+    }
+}
+
+void siguienteDimension(
+    EstadoSemantico& estado
+) {
+    estado.dim++;
+
+    if (estado.nodoActual != nullptr) {
+        estado.nodoActual = estado.nodoActual->nodoSiguiente;
+    }
+
+    if (estado.nodoActual == nullptr) {
+        throw std::invalid_argument(
+            "[EXPRESIONES] El arreglo tiene mas dimensiones de las declaradas"
+        );
+    }
+
+    if (!estado.PDim.empty()) {
+        estado.PDim.top() = estado.dim;
+    }
+    GeneracionCodigo::registrarEstadoPilas(estado, "Actualiza la dimensión del tope de la pila de dimensiones");
+}
+
+void finalizarAccesoDimensionado(
+    EstadoSemantico& estado
+) {
+    if (estado.nodoActual != nullptr && estado.nodoActual->nodoSiguiente != nullptr) {
+        throw std::invalid_argument(
+            "[EXPRESIONES] Faltan dimensiones al referenciar el arreglo"
+        );
+    }
+
+    const int aux1Cod = estado.PilaO.top();
+    estado.PilaO.pop();
+    estado.PTipos.pop();
+
+    const int idCod = estado.PilaO.top();
+    estado.PilaO.pop();
+    const TipoDato tipoArreglo = codigoATipo(estado.PTipos.top());
+    estado.PTipos.pop();
+
+    std::string name;
+    for (const auto& [id, sim] : estado.tablaSimbolos) {
+        if (sim.direccionRAM == idCod) {
+            name = sim.id;
+            break;
+        }
+    }
+    const Simbolo& simbolo = VerificacionSemantica::buscarSimbolo(estado, name);
+
+    const std::string aux1Raw = numeroAOperandoRaw(aux1Cod, estado);
+    const std::string tDir = GeneracionCodigo::obtenerTemporalAvail(estado);
+
+    // Calcula la direccion efectiva en VRAM: tDir = desplazamiento + direccionBase
+    GeneracionCodigo::generarCuadruplo(
+        estado,
+        "+",
+        aux1Raw,
+        std::to_string(simbolo.direccionRAM),
+        tDir
+    );
+    GeneracionCodigo::liberarTemporalAvail(estado, aux1Raw);
+
+    bool esEscritura = false;
+    if (!estado.pilaEsEscrituraArreglo.empty()) {
+        esEscritura = estado.pilaEsEscrituraArreglo.top();
+        estado.pilaEsEscrituraArreglo.pop();
+    }
+
+    if (esEscritura) {
+        // Lado izquierdo de asignacion (`v[i] = ...`): guardamos el temporal con la
+        // direccion efectiva para que finalizarAsignacion emita GUARDAR_IND.
+        estado.destinoAsignacionEsArreglo = true;
+        estado.direccionTemporalDestinoArreglo = operandoANumero(tDir, estado);
+    } else {
+        // Lectura en expresion (`FACT`): emitimos CARGAR_IND para leer vram[vram[tDir]]
+        // hacia un temporal normal `tVal`. Asi PilaO siempre contiene VALORES y los
+        // operadores (+, *, if, output, =) no necesitan distinguir direcciones.
+        const std::string tVal = GeneracionCodigo::obtenerTemporalAvail(estado);
+        GeneracionCodigo::generarCuadruplo(
+            estado,
+            "CARGAR_IND",
+            tDir,
+            "_",
+            tVal
+        );
+        GeneracionCodigo::liberarTemporalAvail(estado, tDir);
+        GeneracionCodigo::apilarOperando(estado, tVal);
+        VerificacionSemantica::apilarTipo(estado, tipoArreglo);
+    }
+
+    if (!estado.POper.empty()) {
+        estado.POper.pop();
+    }
+    if (estado.PDim.size() >= 2) {
+        estado.PDim.pop(); // saca dim
+        estado.PDim.pop(); // saca id
+    }
+
+    if (estado.PDim.size() >= 2) {
+        const int dimExterna = estado.PDim.top();
+        estado.PDim.pop();
+        const int idExternoCod = estado.PDim.top();
+        estado.PDim.push(dimExterna);
+
+        for (const auto& [id, sim] : estado.tablaSimbolos) {
+            if (sim.direccionRAM == idExternoCod) {
+                estado.dim = dimExterna;
+                MetadataArreglo* ptr = sim.apuntador;
+                for (int i = 1; i < dimExterna && ptr != nullptr; ++i) {
+                    ptr = ptr->nodoSiguiente;
+                }
+                estado.nodoActual = ptr;
+                break;
+            }
+        }
+    } else {
+        estado.dim = 0;
+        estado.nodoActual = nullptr;
+    }
+
+    GeneracionCodigo::registrarEstadoPilas(estado, "Vaciar las pilas");
 }
 
 } // namespace Expresiones
@@ -1054,6 +1591,15 @@ void registrarEstadoPilas(
     }
     std::reverse(historial.saltos.begin(), historial.saltos.end());
 
+    auto dimensiones = estado.PDim;
+    while (!dimensiones.empty())
+    {
+        historial.dimensiones.push_back(dimensiones.top());
+        dimensiones.pop();
+    }
+    std::reverse(historial.dimensiones.begin(), historial.dimensiones.end());
+    
+
     estado.historialPilas.push_back(std::move(historial));
 }
 
@@ -1084,6 +1630,10 @@ void abrirParentesis(EstadoSemantico& estado) {
     estado.POper.push(OP_NUM_PAREN_ABRE);
     registrarEstadoPilas(estado, "PUSH marca: " + std::to_string(OP_NUM_PAREN_ABRE));
 }
+void abrirCorchete(EstadoSemantico& estado){
+    estado.POper.push(OP_NUM_PAREN_ABRE);
+    registrarEstadoPilas(estado, "PUSH marca: " + std::to_string(OP_NUM_PAREN_ABRE));
+}
 
 void cerrarParentesis(EstadoSemantico& estado) {
     while (!estado.POper.empty() && estado.POper.top() != OP_NUM_PAREN_ABRE) {
@@ -1100,6 +1650,25 @@ void cerrarParentesis(EstadoSemantico& estado) {
     estado.POper.pop();
     registrarEstadoPilas(estado, "POP marca: " + std::to_string(OP_NUM_PAREN_ABRE));
 }
+
+/*void cerrarCorchete(EstadoSemantico& estado){
+    while (!estado.POper.empty() && estado.POper.top() != OP_NUM_CORCH_ABRE) {
+        const int codOp = estado.POper.top();
+        estado.POper.pop();
+        reducirOperadorPendiente(estado, codigoAOperador(codOp));
+    }
+
+    if (estado.POper.empty())
+    {
+        throw std::logic_error(
+            "[CUADRUPLOS] Corchete de cierre sin marca de apertura"
+        );
+    }
+    estado.POper.pop();
+    registrarEstadoPilas(estado, "POP marca: " + std::to_string(OP_NUM_CORCH_ABRE));
+    
+    
+}*/
 
 std::string obtenerTemporalAvail(EstadoSemantico& estado) {
     if (!estado.temporalesDisponibles.empty()) {
@@ -1118,7 +1687,21 @@ void liberarTemporalAvail(
         operando[0] == '$' &&
         operando[1] == 'T') {
         const int n = std::stoi(operando.substr(2));
-        estado.temporalesDisponibles.push(BASE_TEMPORALES + n);
+        const int cod = BASE_TEMPORALES + n;
+
+        // Evitar duplicados en la pila de disponibles
+        std::stack<int> copia = estado.temporalesDisponibles;
+        bool yaExiste = false;
+        while (!copia.empty()) {
+            if (copia.top() == cod) {
+                yaExiste = true;
+                break;
+            }
+            copia.pop();
+        }
+        if (!yaExiste) {
+            estado.temporalesDisponibles.push(cod);
+        }
     }
 }
 
@@ -1298,6 +1881,8 @@ namespace ControlFlujo {
 // backpatching completa posteriormente el campo RES con la instruccion real.
 // --------------------------------------------------------------------------
 
+// [ESTATUTO: IF-THEN / IF-THEN-ELSE]
+// Registra gotofalso pendiente al evaluar la condicion del IF.
 void iniciarIf(EstadoSemantico& estado) {
     if (estado.PilaO.empty() || estado.PTipos.empty()) {
         throw std::logic_error(
@@ -1351,6 +1936,21 @@ void finalizarIf(EstadoSemantico& estado) {
         );
     }
 
+    std::vector<int> breaksPendientes;
+    while (!estado.PSaltos.empty() &&
+           estado.PSaltos.top() > 0 &&
+           estado.PSaltos.top() <= static_cast<int>(estado.cuadruplos.size()) &&
+           estado.cuadruplos.at(estado.PSaltos.top() - 1).coper == "gotobreak") {
+        breaksPendientes.push_back(estado.PSaltos.top());
+        estado.PSaltos.pop();
+    }
+
+    if (estado.PSaltos.empty()) {
+        throw std::logic_error(
+            "[SALTOS] No existe un salto pendiente al finalizar IF"
+        );
+    }
+
     const int salto = estado.PSaltos.top();
     estado.PSaltos.pop();
     completarSalto(estado, salto, estado.CONT);
@@ -1359,7 +1959,216 @@ void finalizarIf(EstadoSemantico& estado) {
         "IF: salto " + std::to_string(salto) +
         " -> " + std::to_string(estado.CONT)
     );
+
+    for (auto it = breaksPendientes.rbegin(); it != breaksPendientes.rend(); ++it) {
+        estado.PSaltos.push(*it);
+    }
 }
+
+// [ESTATUTO: WHILE]
+// Valida condicion booleana y genera gotofalso pendiente para salir del ciclo.
+void iniciarWhile(EstadoSemantico& estado){
+    if (estado.PilaO.empty() || estado.PTipos.empty()) {
+        throw std::logic_error(
+            "[SALTOS] Falta la condicion del WHILE"
+        );
+    }
+
+    const TipoDato tipoCondicion = codigoATipo(estado.PTipos.top());
+    if (tipoCondicion != TipoDato::BOOLEANO) {
+        throw std::logic_error(
+            "[SEMANTICA] La condicion del WHILE debe ser de tipo BOOLEANO"
+        );
+    }
+
+    estado.PTipos.pop();
+    const int condCod = estado.PilaO.top();
+    estado.PilaO.pop();
+    const std::string condicion = numeroAOperandoRaw(condCod, estado);
+    const int salto = generarSalto(estado, "gotofalso", condicion);
+    GeneracionCodigo::liberarTemporalAvail(estado, condicion);
+    GeneracionCodigo::registrarEstadoPilas(
+        estado,
+        "WHILE: gotofalso " + condicion +
+        " pendiente en " + std::to_string(salto)
+    );
+}
+
+void finalizarWhile(EstadoSemantico& estado){
+    std::vector<int> breaksPendientes;
+    while (!estado.PSaltos.empty() &&
+           estado.PSaltos.top() > 0 &&
+           estado.PSaltos.top() <= static_cast<int>(estado.cuadruplos.size()) &&
+           estado.cuadruplos.at(estado.PSaltos.top() - 1).coper == "gotobreak") {
+        breaksPendientes.push_back(estado.PSaltos.top());
+        estado.PSaltos.pop();
+    }
+
+    if (estado.PSaltos.empty()) {
+        throw std::logic_error("[SALTOS] Falta el gotofalso del WHILE");
+    }
+    const int saltoFalso = estado.PSaltos.top();
+    estado.PSaltos.pop();
+
+    if (estado.PSaltos.empty()) {
+        throw std::logic_error("[SALTOS] Falta el inicio de condicion del WHILE");
+    }
+    const int inicioCondicion = estado.PSaltos.top();
+    estado.PSaltos.pop();
+
+    const int saltoRetorno = generarSalto(estado, "goto", "_");
+    estado.PSaltos.pop(); // Quitar saltoRetorno de PSaltos
+    completarSalto(estado, saltoRetorno, inicioCondicion);
+
+    completarSalto(estado, saltoFalso, estado.CONT);
+
+    for (auto it = breaksPendientes.rbegin(); it != breaksPendientes.rend(); ++it) {
+        estado.PSaltos.push(*it);
+    }
+
+    GeneracionCodigo::registrarEstadoPilas(
+        estado,
+        "WHILE: salto " + std::to_string(saltoRetorno) +
+        " -> " + std::to_string(inicioCondicion)
+    );
+}
+
+// [ESTATUTO: DO-WHILE]
+// Guarda en PSaltos la direccion CONT donde inicia el cuerpo del do-while.
+void iniciarDoWhile(EstadoSemantico& estado){
+    int indice = estado.CONT;
+    estado.PSaltos.push(indice);
+
+    GeneracionCodigo::registrarEstadoPilas(
+        estado,
+        "Do-While: guardar " + std::to_string(indice)
+    );
+}
+
+void finalizarDoWhile(EstadoSemantico& estado){
+    if (estado.PilaO.empty() || estado.PTipos.empty()) {
+        throw std::logic_error(
+            "[SALTOS] Falta la condicion del DO-WHILE"
+        );
+    }
+
+    const TipoDato tipoCondicion = codigoATipo(estado.PTipos.top());
+    if (tipoCondicion != TipoDato::BOOLEANO) {
+        throw std::logic_error(
+            "[SEMANTICA] La condicion del DO-WHILE debe ser de tipo BOOLEANO"
+        );
+    }
+
+    estado.PTipos.pop();
+    const int condCod = estado.PilaO.top();
+    estado.PilaO.pop();
+    const std::string condicion = numeroAOperandoRaw(condCod, estado);
+
+    std::vector<int> breaksPendientes;
+    while (!estado.PSaltos.empty() &&
+           estado.PSaltos.top() > 0 &&
+           estado.PSaltos.top() <= static_cast<int>(estado.cuadruplos.size()) &&
+           estado.cuadruplos.at(estado.PSaltos.top() - 1).coper == "gotobreak") {
+        breaksPendientes.push_back(estado.PSaltos.top());
+        estado.PSaltos.pop();
+    }
+
+    if (estado.PSaltos.empty()) {
+        throw std::logic_error("[SALTOS] Falta el inicio de DO-WHILE");
+    }
+    const int inicioCuerpo = estado.PSaltos.top();
+    estado.PSaltos.pop();
+
+    const int salto = generarSalto(estado, "gotoverdadero", condicion);
+    estado.PSaltos.pop(); // Quitar de PSaltos
+    GeneracionCodigo::liberarTemporalAvail(estado, condicion);
+    completarSalto(estado, salto, inicioCuerpo);
+
+    for (auto it = breaksPendientes.rbegin(); it != breaksPendientes.rend(); ++it) {
+        estado.PSaltos.push(*it);
+    }
+
+    GeneracionCodigo::registrarEstadoPilas(
+        estado,
+        "Do-While: gotoverdadero " + condicion +
+        " -> " + std::to_string(inicioCuerpo)
+    );
+}
+
+// [ESTATUTO: LOOP]
+// Guarda en PSaltos la direccion CONT de inicio del ciclo infinito.
+void iniciarLoop(EstadoSemantico& estado){
+    const int indice = estado.CONT;
+    estado.PSaltos.push(indice);
+    GeneracionCodigo::registrarEstadoPilas(
+        estado,
+        "Loop: guardar " + std::to_string(indice)
+    );
+}
+
+void finalizarLoop(EstadoSemantico& estado){
+    std::vector<int> breaksPendientes;
+    while (!estado.PSaltos.empty() &&
+           estado.PSaltos.top() > 0 &&
+           estado.PSaltos.top() <= static_cast<int>(estado.cuadruplos.size()) &&
+           estado.cuadruplos.at(estado.PSaltos.top() - 1).coper == "gotobreak") {
+        breaksPendientes.push_back(estado.PSaltos.top());
+        estado.PSaltos.pop();
+    }
+
+    if (estado.PSaltos.empty()) {
+        throw std::logic_error("[SALTOS] Falta el inicio de LOOP");
+    }
+    const int inicioLoop = estado.PSaltos.top();
+    estado.PSaltos.pop();
+
+    const int salto = generarSalto(estado, "goto", "_");
+    estado.PSaltos.pop(); // Quitar de PSaltos
+    completarSalto(estado, salto, inicioLoop);
+
+    for (auto it = breaksPendientes.rbegin(); it != breaksPendientes.rend(); ++it) {
+        estado.PSaltos.push(*it);
+    }
+
+    GeneracionCodigo::registrarEstadoPilas(
+        estado,
+        "Loop: goto -> " + std::to_string(inicioLoop) 
+    );
+}
+
+// [ESTATUTO: BREAK]
+// Emite un salto gotobreak pendiente y guarda su indice en PSaltos.
+int colocarBreak(EstadoSemantico& estado){
+    const int indice = generarSalto(
+        estado,
+        "gotobreak",
+        "_"
+    );
+    GeneracionCodigo::registrarEstadoPilas(
+        estado,
+        "Break: gotobreak pendiente en " + std::to_string(indice)
+    );
+    return indice;
+}
+
+void completarBreak(EstadoSemantico& estado){
+    while (!estado.PSaltos.empty()) {
+        const int indice = estado.PSaltos.top();
+        if (indice > 0 && indice <= static_cast<int>(estado.cuadruplos.size()) &&
+            estado.cuadruplos.at(indice - 1).coper == "gotobreak") {
+            completarSalto(estado, indice, estado.CONT);
+            estado.PSaltos.pop();
+            GeneracionCodigo::registrarEstadoPilas(
+                estado,
+                "Break: gotobreak -> " + std::to_string(estado.CONT) 
+            );
+        } else {
+            break;
+        }
+    }
+}
+
+
 
 int generarSalto(
     EstadoSemantico& estado,
@@ -1483,19 +2292,32 @@ void ejecutarCuadruplos(EstadoSemantico& estado) {
 
         if (opNum == OP_NUM_ASIG || c.coper == "=") {
             auto [conocido, val] = resolverValorPorCodigo(c.op1Num, c.op1);
-            std::string destino;
-            if (c.resNum >= 0 && c.resNum < BASE_TEMPORALES && ramAId.count(c.resNum)) {
-                destino = ramAId[c.resNum];
+            if ((c.resNum > BASE_TEMPORALES && c.resNum < BASE_CONSTANTES) ||
+                (!c.res.empty() && c.res[0] == '$' && c.res.size() > 1 && c.res[1] == 'T')) {
+                std::string tempKey = !c.resRaw.empty() ? c.resRaw : c.res;
+                if (c.resNum > BASE_TEMPORALES && c.resNum < BASE_CONSTANTES) {
+                    tempKey = "$T" + std::to_string(c.resNum - BASE_TEMPORALES);
+                }
+                if (conocido) {
+                    memoriaTemporales[tempKey] = val;
+                } else {
+                    memoriaTemporales.erase(tempKey);
+                }
             } else {
-                destino = !c.resRaw.empty() ? c.resRaw : c.res;
-            }
+                std::string destino;
+                if (c.resNum >= 0 && c.resNum < BASE_TEMPORALES && ramAId.count(c.resNum)) {
+                    destino = ramAId[c.resNum];
+                } else {
+                    destino = !c.resRaw.empty() ? c.resRaw : c.res;
+                }
 
-            if (conocido) {
-                memoriaVariables[destino] = val;
-                variablesConocidas[destino] = true;
-            } else {
-                memoriaVariables.erase(destino);
-                variablesConocidas[destino] = false;
+                if (conocido) {
+                    memoriaVariables[destino] = val;
+                    variablesConocidas[destino] = true;
+                } else {
+                    memoriaVariables.erase(destino);
+                    variablesConocidas[destino] = false;
+                }
             }
             pc++;
         }
@@ -1514,7 +2336,8 @@ void ejecutarCuadruplos(EstadoSemantico& estado) {
                 pc++;
             }
         }
-        else if (opNum == OP_NUM_GOTO || c.coper == "goto") {
+        else if (opNum == OP_NUM_GOTO || opNum == OP_NUM_GOTOBREAK || 
+                 c.coper == "goto" || c.coper == "gotobreak") {
             int destino = pc + 1;
             if (c.resNum > 0) {
                 destino = c.resNum;
@@ -1522,6 +2345,21 @@ void ejecutarCuadruplos(EstadoSemantico& estado) {
                 try { destino = std::stoi(c.res); } catch (...) { destino = pc + 1; }
             }
             pc = destino;
+        }
+        else if (opNum == OP_NUM_GOTOVERDAD || c.coper == "gotoverdadero") {
+            auto [conocido, cond] = resolverValorPorCodigo(c.op1Num, c.op1);
+            int destino = pc + 1;
+            if (c.resNum > 0) {
+                destino = c.resNum;
+            } else {
+                try { destino = std::stoi(c.res); } catch (...) { destino = pc + 1; }
+            }
+
+            if (conocido && (cond == "true" || cond == "1")) {
+                pc = destino;
+            } else {
+                pc++;
+            }
         }
         else if (opNum == OP_NUM_INPUT || c.coper == "input") {
             std::string destino;
@@ -1559,10 +2397,32 @@ void ejecutarCuadruplos(EstadoSemantico& estado) {
             }
             pc++;
         }
+        else if (opNum == OP_NUM_VER || opNum == OP_NUM_CARGAR_IND ||
+                 opNum == OP_NUM_GUARDAR_IND || opNum == OP_NUM_INPUT_IND) {
+            // Las operaciones indirectas de arreglos se resuelven en BytecodeVM;
+            // en la simulacion estatica invalidamos el temporal destino si aplica.
+            if (opNum == OP_NUM_CARGAR_IND &&
+                c.resNum > BASE_TEMPORALES && c.resNum < BASE_CONSTANTES) {
+                memoriaTemporales.erase("$T" + std::to_string(c.resNum - BASE_TEMPORALES));
+            }
+            pc++;
+        }
         else {
             // Operación binaria
             auto [c1, v1] = resolverValorPorCodigo(c.op1Num, c.op1);
             auto [c2, v2] = resolverValorPorCodigo(c.op2Num, c.op2);
+            std::string destinoVar;
+            if (c.resNum >= 0 && c.resNum < BASE_TEMPORALES && ramAId.count(c.resNum)) {
+                destinoVar = ramAId[c.resNum];
+            } else if (ramAId.count(c.resNum)) {
+                destinoVar = ramAId[c.resNum];
+            } else {
+                auto itSim = estado.tablaSimbolos.find(!c.resRaw.empty() ? c.resRaw : c.res);
+                if (itSim != estado.tablaSimbolos.end()) {
+                    destinoVar = itSim->first;
+                }
+            }
+
             std::string temporal = !c.resRaw.empty() ? c.resRaw : c.res;
             if (c.resNum > BASE_TEMPORALES && c.resNum < BASE_CONSTANTES) {
                 temporal = "$T" + std::to_string(c.resNum - BASE_TEMPORALES);
@@ -1570,12 +2430,27 @@ void ejecutarCuadruplos(EstadoSemantico& estado) {
             if (c1 && c2) {
                 std::string resVal = calcularValor(c.coper, v1, v2);
                 if (!resVal.empty()) {
-                    memoriaTemporales[temporal] = resVal;
+                    if (!destinoVar.empty()) {
+                        memoriaVariables[destinoVar] = resVal;
+                        variablesConocidas[destinoVar] = true;
+                    } else {
+                        memoriaTemporales[temporal] = resVal;
+                    }
+                } else {
+                    if (!destinoVar.empty()) {
+                        memoriaVariables.erase(destinoVar);
+                        variablesConocidas[destinoVar] = false;
+                    } else {
+                        memoriaTemporales.erase(temporal);
+                    }
+                }
+            } else {
+                if (!destinoVar.empty()) {
+                    memoriaVariables.erase(destinoVar);
+                    variablesConocidas[destinoVar] = false;
                 } else {
                     memoriaTemporales.erase(temporal);
                 }
-            } else {
-                memoriaTemporales.erase(temporal);
             }
             pc++;
         }
@@ -1612,10 +2487,17 @@ void reiniciarEstado(EstadoSemantico& estado) {
     estado.historialPilas.clear();
     estado.valoresTemporales.clear();
     estado.identificadoresPendientes.clear();
+    estado.declaracionesPendientes.clear();
     estado.idDestinoAsignacion.clear();
     estado.tipoDestinoAsignacion = TipoDato::ERROR_SEMANTICO;
+    estado.enLadoIzquierdoAsignacion = false;
+    estado.destinoAsignacionEsArreglo = false;
+    estado.direccionTemporalDestinoArreglo = OPERANDO_NULO;
+    estado.dim = 0;
+    estado.nodoActual = nullptr;
+    estado.base = 0;
     estado.siguienteDireccionRAM = 0;
-    estado.siguienteTemporal = 21;
+    estado.siguienteTemporal = 1;
     estado.CONT = 1;
     estado.tablaLiterales.clear();
     estado.literalAId.clear();
@@ -1625,11 +2507,10 @@ void reiniciarEstado(EstadoSemantico& estado) {
     while (!estado.PTipos.empty()) estado.PTipos.pop();
     while (!estado.POper.empty()) estado.POper.pop();
     while (!estado.PSaltos.empty()) estado.PSaltos.pop();
+    while (!estado.PDim.empty()) estado.PDim.pop();
+    while (!estado.pilaEsEscrituraArreglo.empty()) estado.pilaEsEscrituraArreglo.pop();
     while (!estado.temporalesDisponibles.empty()) {
         estado.temporalesDisponibles.pop();
-    }
-    for (int i = 20; i >= 1; --i) {
-        estado.temporalesDisponibles.push(BASE_TEMPORALES + i);
     }
 }
 

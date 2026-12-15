@@ -211,6 +211,8 @@ A continuación se detalla la relación directa entre los números de token gene
 | `goto` | `1003` | Salto incondicional | Condicionales / Ciclos (salto a fin de bloque) |
 | `input` | `1004` | Entrada estándar | Cuádruplo `input _ _ id` |
 | `output` | `1005` | Salida estándar | Cuádruplo `output _ _ expr` |
+| `gotobreak` | `1006` | Salto incondicional para break | Ciclos (salto a la salida del ciclo) |
+| `gotoverdadero` | `1007` | Salto condicional si verdadero | Do-While (salto al cuerpo del ciclo si true) |
 
 ---
 
@@ -270,18 +272,73 @@ En [`src/SemanticWindow.h`](file:///c:/Users/jashe/Desktop/Lia_Automata_II/src/S
 
 ---
 
-## 6. Archivos Modificados
+## 6. Nuevos Estatutos: Ciclos While, Do-While, Loop y Break
 
-- [`src/Parser.cpp`](file:///c:/Users/jashe/Desktop/Lia_Automata_II/src/Parser.cpp): Llama al intérprete semántico al final del análisis si no hay errores y gestiona operadores numéricos en `POper`.
-- [`src/SemanticParser.h`](file:///c:/Users/jashe/Desktop/Lia_Automata_II/src/SemanticParser.h): Constantes numéricas, firmas del intérprete y campos numéricos en `Cuadruplo` y `HistorialPilas`.
-- [`src/SemanticParser.cpp`](file:///c:/Users/jashe/Desktop/Lia_Automata_II/src/SemanticParser.cpp): Lógica de pilas numéricas, reducción de operaciones, backpatching, pool de AVAIL e intérprete de cuádruplos.
-- [`src/SemanticAnalysis.cpp`](file:///c:/Users/jashe/Desktop/Lia_Automata_II/src/SemanticAnalysis.cpp): Sobrecargas para representar pilas numéricas en texto.
-- [`src/SemanticWindow.h`](file:///c:/Users/jashe/Desktop/Lia_Automata_II/src/SemanticWindow.h): Definición de la nueva interfaz con slots para el toggle numérico.
-- [`src/SemanticWindow.cpp`](file:///c:/Users/jashe/Desktop/Lia_Automata_II/src/SemanticWindow.cpp): Renderizado de las 5 columnas verticales y separación de pestañas.
+En esta actualización se incorporaron los estatutos de iteración y salida temprana en la gramática LL(1) y en el módulo semántico:
+
+### 6.1 Sintaxis y Reglas Gramaticales en LIA
+
+1. **`while` (Producción 24):**
+   ```lia
+   while ( EXPR ) { ESTATUTOS }
+   ```
+   - Evalúa `EXPR`. Si es falsa, salta al final del bloque con `gotofalso`.
+   - Al terminar `ESTATUTOS`, genera un `goto` hacia el inicio de la evaluación de la condición.
+
+2. **`do-while` (Producción 25):**
+   ```lia
+   do ESTATUTOS dowhile ( EXPR ) ;
+   ```
+   *(Nota: La palabra clave al final es `dowhile` junta, no lleva llaves y termina en `;`).*
+   - Ejecuta `ESTATUTOS` al menos una vez.
+   - Evalúa `EXPR` al final; si es verdadera, salta al inicio del cuerpo con `gotoverdadero`.
+
+3. **`loop` (Producción 26):**
+   ```lia
+   loop { ESTATUTOS }
+   ```
+   - Ciclo infinito nativo. Al llegar a la llave de cierre `}`, genera un `goto` incondicional al inicio del `loop`.
+   - Diseñado para usarse junto con `break`.
+
+4. **`break` (Producción 27):**
+   ```lia
+   break ;
+   ```
+   - Genera un cuádruplo `gotobreak` pendiente de salto.
+   - El ciclo contenedor (`while`, `do-while` o `loop`) lo resuelve rellenando el destino hacia la instrucción inmediata posterior al ciclo.
 
 ---
 
-## 7. Cómo Compilar y Probar
+### 6.2 Correcciones Críticas Realizadas en la Auditoría
+
+Al auditar la implementación se resolvieron los siguientes detalles fundamentales:
+
+1. **Retorno de la condición en `while`:**  
+   Anteriormente, el `goto` final del `while` saltaba al cuádruplo del `gotofalso` en lugar de saltar a donde inicia la evaluación de la condición `EXPR`. Esto provocaba que la condición nunca se recalculase y quedara atrapada en bucle infinito.  
+   *Solución:* Se guarda `estadoSemantico.CONT` al momento de reconocer la producción `while`, asegurando que el `goto` final re-evalúe la expresión en cada iteración.
+
+2. **Soporte en Intérprete y Códigos Numéricos:**  
+   Se registraron los opcodes `gotobreak` (`1006`) y `gotoverdadero` (`1007`) en `operadorACodigo` y `codigoAOperador`. Además, se agregó el soporte de ejecución en `Semantica::Interprete::ejecutarCuadruplos` para que `gotoverdadero` evalúe la condición y salte al inicio si es verdadera, y `gotobreak` salte a la salida.
+
+3. **Pila de Bloques (`bloquesAbiertos`) para evitar colisión en Llaves `{ ... }`:**  
+   Si dentro de un `loop` o `while` había un `if` (ej. `if (acum > 40) then { break ; }`), la llave de cierre `}` del `if` disparaba erróneamente el cierre del ciclo exterior.  
+   *Solución:* Se implementó `bloquesAbiertos` en `Parser` como una pila de contextos (`BLOQUE_CLASS`, `BLOQUE_IF`, `BLOQUE_WHILE`, `BLOQUE_LOOP`). Cada `}` cierra estricta y únicamente el bloque que le corresponde.
+
+---
+
+## 7. Archivos Modificados
+
+- [`src/Parser.h`](file:///c:/Users/jashe/Desktop/Lia_Automata_II/src/Parser.h): Pila `bloquesAbiertos`, banderas de control para ciclos y vectores de saltos.
+- [`src/Parser.cpp`](file:///c:/Users/jashe/Desktop/Lia_Automata_II/src/Parser.cpp): Acciones de producción y de match para `while`, `do-while`, `loop` y `break`, con gestión de llaves anidadas.
+- [`src/SemanticParser.h`](file:///c:/Users/jashe/Desktop/Lia_Automata_II/src/SemanticParser.h): Declaración de `iniciarWhile`, `finalizarWhile`, `iniciarDoWhile`, `finalizarDoWhile`, `iniciarLoop`, `finalizarLoop`, `colocarBreak`, `completarBreak`, y códigos `1006`/`1007`.
+- [`src/SemanticParser.cpp`](file:///c:/Users/jashe/Desktop/Lia_Automata_II/src/SemanticParser.cpp): Lógica de generación de cuádruplos de ciclos, backpatching de breaks y ejecución en el intérprete.
+- [`src/SemanticWindow.h`](file:///c:/Users/jashe/Desktop/Lia_Automata_II/src/SemanticWindow.h) y [`src/SemanticWindow.cpp`](file:///c:/Users/jashe/Desktop/Lia_Automata_II/src/SemanticWindow.cpp): Interfaz de 5 columnas y pestañas separadas.
+- [`compilar_y_ejecutar.bat`](file:///c:/Users/jashe/Desktop/Lia_Automata_II/compilar_y_ejecutar.bat): Rutas actualizadas de CMake y MinGW locales.
+- [`ejemplos/12_prueba_ciclos.lia`](file:///c:/Users/jashe/Desktop/Lia_Automata_II/ejemplos/12_prueba_ciclos.lia): Programa de prueba integral de todos los ciclos.
+
+---
+
+## 8. Cómo Compilar y Probar
 
 Desde PowerShell en la carpeta raíz del proyecto:
 

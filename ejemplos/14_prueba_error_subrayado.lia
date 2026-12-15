@@ -1,0 +1,9 @@
+class ( PruebaError ) {
+    def x : int ;
+    def y : int ;
+
+    x = 10
+    y = 20 ;
+
+    output ( x , y ) ;
+}

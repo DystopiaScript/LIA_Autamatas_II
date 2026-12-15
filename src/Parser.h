@@ -43,13 +43,75 @@
  */
 
 // ========== CONSTANTES DE DIMENSIONES ==========
-const int NUM_NO_TERMINALES = 29;   // Filas de la matriz predictiva
-const int NUM_TERMINALES    = 45;   // Columnas de la matriz predictiva (44 terminales + $)
+const int NUM_NO_TERMINALES = 32;   // Filas de la matriz predictiva
+const int NUM_TERMINALES    = 47;   // Columnas de la matriz predictiva (44 terminales + $)
 // Las producciones 67 y 68 corresponden a:
 //     DECLARA -> const id : TIPO = FACT ; DECLARA
 //     EXPR3 -> - EXPR4
-const int NUM_PRODUCCIONES  = 68;   // Producciones de la gramática LIA
-const int MAX_LADO_DERECHO  = 9;    // IF-THEN-ELSE puede tener 9 símbolos
+const int NUM_PRODUCCIONES  = 75;   // Producciones de la gramática LIA
+const int MAX_LADO_DERECHO  = 13;   // Longitud máxima de símbolos + acciones en una producción
+
+// ========== CÓDIGOS DE ACCIONES SEMÁNTICAS (serie 400) ==========
+/**
+ * Se insertan directamente en PRODUCCIONES[] en el punto exacto donde deben
+ * ejecutarse. En Analiza(), cuando el tope X está en [400..499], el driver
+ * ejecuta la acción semántica y la saca de la pila sin consumir token.
+ */
+enum AccionSemantica {
+    // Declaraciones (def / const)
+    ACC_DEF_INICIAR  = 401, // Limpia lista de identificadores pendientes
+    ACC_DEF_ID       = 402, // Acumula el ultimo id leido
+    ACC_DEF_TIPO     = 403, // Registra variables acumuladas con su tipo
+    ACC_CONST_ID     = 404, // Guarda el nombre de la constante
+    ACC_CONST_TIPO   = 405, // Guarda el tipo de la constante
+    ACC_CONST_FIN    = 406, // Registra la constante con el literal evaluado
+    ACC_DIM_NODO     = 437, // Crea los nodos en variables dimensionadas
+    ACC_DIM_INT      = 438, // Verificar dimensiones validas
+    ACC_DIM_MULT     = 439, // Calcula las multiplicadores de los nodos en variables dimensionadas
+
+    // Asignación
+    ACC_ASIG_INI     = 407, // Valida variable destino de la asignación
+    ACC_ASIG_FIN     = 408, // Emite cuádruplo '=' final|
+    ACC_DIM_ALID     = 440, // Almacena el id de una variable y verifica que sea dimensionada
+    ACC_DIM_INID     = 441, // Verifica los rangos de las dimensiones en las variables dimensionadas
+    ACC_DIM_VDIM     = 442, // Verifica que la cantidad de dimensiones corresponda con la cantidad declarada en la variable
+    ACC_DIM_SDIM     = 443, // Avanza al siguiente nodo y actualiza la dimension
+    ACC_DIM_FDIM     = 444, // Guarda la dirección obtenida en la pila de operandos
+
+    // Control de flujo (if, while, do-while, loop, break)
+    ACC_IF_COND      = 409, // Emite gotofalso del if
+    ACC_IF_ELSE      = 410, // Emite goto del then y rellena gotofalso al else
+    ACC_IF_FIN       = 411, // Rellena salto pendiente al cerrar if
+    ACC_WHILE_INI    = 412, // Guarda CONT en PSaltos (inicio de condición)
+    ACC_WHILE_COND   = 413, // Emite gotofalso del while
+    ACC_WHILE_FIN    = 414, // Emite goto al inicio y rellena gotofalso + breaks
+    ACC_DO_INI       = 415, // Guarda CONT en PSaltos (inicio del cuerpo)
+    ACC_DO_FIN       = 416, // Emite gotoverdadero al inicio + rellena breaks
+    ACC_LOOP_INI     = 417, // Guarda CONT en PSaltos (inicio del loop)
+    ACC_LOOP_FIN     = 418, // Emite goto al inicio + rellena breaks
+    ACC_BREAK        = 419, // Emite gotobreak pendiente en PSaltos
+
+    // Entrada y salida
+    ACC_INPUT_ID     = 420, // Emite cuádruplo input para el último id
+    ACC_OUTPUT_EXPR  = 421, // Emite cuádruplo output para la última expresión
+
+    // Expresiones (18 acciones del diagrama de clase)
+    ACC_FACT_ID      = 422, // Acción 1: apila identificador
+    ACC_FACT_ENT     = 423, // Acción 1: apila constante entera
+    ACC_FACT_REAL    = 424, // Acción 1: apila constante real / notación
+    ACC_FACT_CHAR    = 425, // Acción 1: apila constante char
+    ACC_FACT_STR     = 426, // Acción 1: apila constante string
+    ACC_PAREN_ABRE   = 427, // Acción 5: marca '(' en POper
+    ACC_PAREN_CIERRA = 428, // Acción 6: reduce hasta '(' y quita marca
+    ACC_OP_NEG       = 429, // Acción 2: push 'NEG' en POper
+    ACC_OP_NOT       = 430, // Acción 13: push '!' en POper
+    ACC_OP_BIN       = 431, // Acciones 7,9,11,15,17: push operador binario en POper
+    ACC_RED_OR       = 432, // Acción 18: reduce '||' (precedencia >= 1)
+    ACC_RED_AND      = 433, // Acción 16: reduce '&&' (precedencia >= 2)
+    ACC_RED_REL      = 434, // Acción 12: reduce relacionales (precedencia >= 3)
+    ACC_RED_SUMA     = 435, // Acción 10: reduce '+', '-' (precedencia >= 4)
+    ACC_RED_MULT     = 436  // Acción 8 (+ 3,4,14): reduce '*', '/', '%' (precedencia >= 5)
+};
 
 // ========== CÓDIGOS DE NO TERMINALES (1-29) ==========
 /**
@@ -85,7 +147,10 @@ enum NoTerminal {
     NT_EXPR5_P   = 26,   // EXPR5'
     NT_TERM      = 27,
     NT_TERM_P    = 28,   // TERM'
-    NT_FACT      = 29
+    NT_FACT      = 29,
+    NT_DIM       = 30,
+    NT_DIM2      = 31,
+    NT_LDIM2     = 32
 };
 
 // ========== CÓDIGOS DE PALABRAS RESERVADAS (serie 200) ==========
@@ -135,6 +200,7 @@ private:
     // ========== ENTRADA (bajo demanda) ==========
     Lexer* lexer;        // Léxico del que se piden tokens uno por uno (Dame_un_token)
     Token tokenActual;   // Token en turno (el último que entregó el léxico)
+    Token ultimoToken;   // Último token que hizo match (para acciones posteriores al match)
 
     // ========== ESTADO DEL DRIVER ==========
     std::stack<int> pila;             // Pila de códigos de símbolos
@@ -156,20 +222,11 @@ private:
     Semantica::EstadoSemantico estadoSemantico;
     std::vector<std::string> erroresSemanticos;
     bool semanticaCorrecta;                 // Resultado de la fase semantica
-    bool declaracionActiva;                 // Se esta procesando una declaracion
-    // Durante `const PI : real = 3.1416`, estos campos conservan los datos
-    // entre distintos match del driver LL(1). La constante se registra al
-    // reconocer el punto y coma, cuando ya se tienen sus cuatro partes.
-    bool constanteActiva;
-    bool asignacionActiva;                 // Se esta procesando una asignacion
-    bool entradaPorIdentificadorActiva;    // input(id, id, ...) segun gramatica
-    bool condicionIfPendiente;             // Se espera cerrar la condicion de if
-    bool elseIfPendiente;                  // Se espera cerrar el bloque ELSE
-    int parentesisDeExpresionAbiertos;     // Control de FACT -> ( EXPR )
+
+    // Datos temporales para `const id : TIPO = FACT ;` hasta llegar a ACC_CONST_FIN
     std::string idConstantePendiente;
     Semantica::TipoDato tipoConstantePendiente =
         Semantica::TipoDato::ERROR_SEMANTICO;
-    std::string valorConstantePendiente;
 
     // ========== MATRIZ PREDICTIVA M[X, a] ==========
     /**
@@ -262,6 +319,7 @@ public:
      */
     bool esCorrecto() const;
 
+    // ========== [SEMANTICA] RESULTADOS DE LA FASE SEMANTICA ==========
     /**
      * @brief Indica si las acciones semánticas terminaron sin errores.
      */
@@ -287,6 +345,7 @@ private:
      *  - gramema 101 (identificador) y demás -> el gramema tal cual
      */
     int codigoDelToken(const Token& t) const;
+    
 
     /**
      * @brief Traduce un código de terminal a su columna en la matriz predictiva
@@ -343,34 +402,17 @@ private:
      */
     std::string esperadosDe(int codigoNoTerminal) const;
 
-    // ------------------------------------------------------------------
-    // Puente entre las producciones LL(1) y las acciones semánticas.
-    // ------------------------------------------------------------------
+    // =====================================================================
+    // [SEMANTICA] DESPACHADOR DE ACCIONES INTEGRADO EN EL DRIVER LL(1)
+    // =====================================================================
     /**
-     * Ejecuta la accion asociada a una produccion de la gramatica.
-     *
-     * Ejemplos:
-     * - FACT -> id apila el identificador.
-     * - EXPR5' -> + EXPR5 guarda '+' en POper.
-     * - TERM' -> epsilon reduce *, / o %.
-     *
-     * Esta funcion se invoca cuando el driver decide aplicar la produccion,
-     * no cuando el lexer produce el token.
+     * Ejecuta la accion semantica correspondiente a un codigo 400..436
+     * extraido directamente de la pila sintactica.
      */
-    void ejecutarAccionDeProduccion(int numeroProduccion);
-
-    /**
-     * Ejecuta la accion asociada a un match terminal.
-     *
-     * Se utiliza para acciones que necesitan el lexema concreto del token,
-     * como acumular un identificador o registrar el tipo de una declaracion.
-     */
-    void ejecutarAccionDeMatch(int terminalEsperado);
+    void ejecutarAccionSemantica(int codigoAccion);
 
     /**
      * Reduce operadores pendientes hasta el nivel de precedencia indicado.
-     *
-     * Los niveles usados son:
      * 1 = OR, 2 = AND, 3 = relacionales, 4 = suma/resta,
      * 5 = multiplicacion/division/modulo.
      */

@@ -68,16 +68,25 @@ constexpr int OP_NUM_NOT         = 116; // !
 constexpr int OP_NUM_AND         = 117; // &&
 constexpr int OP_NUM_OR          = 118; // ||
 constexpr int OP_NUM_PAREN_ABRE  = 119; // (
+//constexpr int OP_NUM_CORCH_ABRE  = 121; // [
 constexpr int OP_NUM_MODULO      = 128; // %
 constexpr int OP_NUM_NEG         = 1001; // Menos unario (-)
 constexpr int OP_NUM_GOTOFALSO   = 1002; // Salto condicional gotofalso
 constexpr int OP_NUM_GOTO        = 1003; // Salto incondicional goto
 constexpr int OP_NUM_INPUT       = 1004; // Entrada de datos
 constexpr int OP_NUM_OUTPUT      = 1005; // Salida de datos
+constexpr int OP_NUM_GOTOBREAK   = 1006; // Salto goto para break
+constexpr int OP_NUM_GOTOVERDAD  = 1007; // Salto condicional gotoverdadero
+// Operaciones para variables dimensionadas (rango + indireccion en VRAM)
+constexpr int OP_NUM_VER         = 1008; // Verifica 0 <= indice < limite
+constexpr int OP_NUM_CARGAR_IND  = 1009; // Lectura indirecta: res = vram[vram[op1]]
+constexpr int OP_NUM_GUARDAR_IND = 1010; // Escritura indirecta: vram[vram[res]] = vram[op1]
+constexpr int OP_NUM_INPUT_IND   = 1011; // Entrada indirecta: vram[vram[res]] = input
 
 // Series de direccionamiento para PilaO
 constexpr int BASE_TEMPORALES    = 2000; // $T1 = 2001, $T2 = 2002...
 constexpr int BASE_CONSTANTES    = 3000; // Literales = 3001, 3002...
+//constexpr int BASE_DIRECCIONES   = 6000; // Direcciones de memoria en variables dimensionadas
 constexpr int OPERANDO_NULO      = -1;   // Operando vacio (_)
 
 int operadorACodigo(const std::string& op);
@@ -92,8 +101,11 @@ std::string resolverOperandoVisual(const EstadoSemantico& estado, int opNum);
 
 struct MetadataArreglo {
     bool esArreglo = false;
-    std::size_t cantidadElementos = 0;
-    TipoDato tipoElemento = TipoDato::ERROR_SEMANTICO;
+    int multiplicador = 0;
+    int suma = 0;
+    int numeroDimension = 1;
+    int size = 1;
+    Semantica::MetadataArreglo* nodoSiguiente = nullptr;
 };
 
 struct Simbolo {
@@ -103,7 +115,8 @@ struct Simbolo {
     // posicion logica que el compilador asigna dentro de la memoria virtual
     // del programa fuente para poder generar y leer cuadruplos.
     int direccionRAM = -1;
-    MetadataArreglo arreglo;
+    MetadataArreglo* apuntador = nullptr;
+    bool dimensionada = false;
     bool inicializada = false;
     bool esConstante = false;
     std::string valorConstante;
@@ -113,8 +126,17 @@ struct Simbolo {
     // en false porque el compilador no conoce la entrada futura.
     bool valorConocido = false;
     std::string valorActual;
+    int dimensionTotal = 0;
+    int totalElementos = 0;
+    int base = 0;
 };
 
+struct declaracionPendiente{
+    std::string id;
+    MetadataArreglo* apuntador = nullptr;
+    int dimensionTotal = 0;
+    int totalElementos = 0;
+};
 struct Cuadruplo {
     // Campos numericos exigidos para las pilas y cuadruplos
     int coperNum = 0;
@@ -143,6 +165,7 @@ struct HistorialPilas {
     std::vector<int> tiposNum;
     std::vector<int> operadoresNum;
     std::vector<int> availNum;
+    std::vector<int> dimensiones;
     std::vector<int> saltos;
 
     // Cadenas formateadas numericamente para la interfaz visual
@@ -165,6 +188,7 @@ struct EstadoSemantico {
     std::stack<int> PTipos;  // Codigos de tipo (301..305)
     std::stack<int> POper;   // Codigos de operadores (105..128, 1001..1005)
     std::stack<int> PSaltos; // Indices de cuadruplos para backpatching
+    std::stack<int> PDim;    // Pila auxiliar para acceder a variables dimensionadas
 
     // ---------------------------------------------------------------------
     // Generación de código intermedio
@@ -199,8 +223,19 @@ struct EstadoSemantico {
     // Estado transitorio de declaraciones y asignaciones
     // ---------------------------------------------------------------------
     std::vector<std::string> identificadoresPendientes;
+    std::vector<declaracionPendiente> declaracionesPendientes;
     std::string idDestinoAsignacion;
     TipoDato tipoDestinoAsignacion = TipoDato::ERROR_SEMANTICO;
+
+    // Estado de indireccion para variables dimensionadas (distingue escritura vs lectura)
+    bool enLadoIzquierdoAsignacion = false;
+    bool destinoAsignacionEsArreglo = false;
+    int direccionTemporalDestinoArreglo = OPERANDO_NULO;
+    std::stack<bool> pilaEsEscrituraArreglo;
+
+    int dim=0;
+    MetadataArreglo* nodoActual = nullptr; 
+    int base=0;
 };
 
 std::string tipoToString(TipoDato tipo);
@@ -220,7 +255,8 @@ namespace VerificacionSemantica {
 void registrarSimbolo(
     EstadoSemantico& estado,
     const std::string& id,
-    TipoDato tipo
+    TipoDato tipo,
+    int& pos
 );
 
 /**
@@ -331,6 +367,31 @@ void declararVariables(
     TipoDato tipo
 );
 
+/**  */
+void crearNodo(
+    EstadoSemantico& estado
+);
+
+/**  */
+void verificarEntero(
+    EstadoSemantico& estado,
+    std::string& valor
+);
+
+/**  */
+void calcularMultiplicadores(
+    EstadoSemantico& estado
+);
+
+void reiniciarDimension(
+    EstadoSemantico& estado
+);
+
+/** */
+std::string obtenerDimensiones(
+    Simbolo simbolo
+);
+
 /** Registra una constante con su tipo y representación textual de valor. */
 void declararConstante(
     EstadoSemantico& estado,
@@ -398,6 +459,24 @@ std::string obtenerResultado(
  */
 void finalizarAsignacion(EstadoSemantico& estado);
 
+void almacenarId(
+    EstadoSemantico& estado,
+    std::string id
+);
+
+void iniciarDimension(
+    EstadoSemantico& estado
+);
+void verificarDimension(
+    EstadoSemantico& estado
+);
+void siguienteDimension(
+    EstadoSemantico& estado
+);
+void finalizarAccesoDimensionado(
+    EstadoSemantico& estado
+);
+
 } // namespace Expresiones
 
 /**
@@ -460,8 +539,12 @@ void guardarOperador(
 /** Inserta o reutiliza la marca de apertura de un paréntesis. */
 void abrirParentesis(EstadoSemantico& estado);
 
+void abrirCorchete(EstadoSemantico& estado);
+
 /** Reduce operadores hasta encontrar y quitar '('. */
 void cerrarParentesis(EstadoSemantico& estado);
+
+void cerrarCorchete(EstadoSemantico& estado);
 
 /** Obtiene un temporal nuevo o reutilizado desde AVAIL. */
 std::string obtenerTemporalAvail(EstadoSemantico& estado);
@@ -509,6 +592,7 @@ int precedencia(const std::string& operador);
  */
 namespace ControlFlujo {
 
+// --- [ESTATUTO: IF-THEN / IF-THEN-ELSE] ---
 /**
  * Consume la condición de PilaO/PTipos y genera un gotofalso pendiente.
  * La condición debe ser de tipo BOOLEANO.
@@ -526,6 +610,54 @@ void iniciarElse(EstadoSemantico& estado);
  */
 void finalizarIf(EstadoSemantico& estado);
 
+// --- [ESTATUTO: WHILE] ---
+/**
+ * Valida que la condición de POper y PTipos es booleana
+ * y genera el gotofalso pendiente
+ */
+void iniciarWhile(EstadoSemantico& estado);
+
+/**
+ * Crea un goto que se devuelve al gotofalso pendiente
+ * y rellena el gotofalso pendiente
+ */
+void finalizarWhile(EstadoSemantico& estado);
+
+// --- [ESTATUTO: DO-WHILE] ---
+/**
+ * Guarda CONT en PSaltos
+ */
+void iniciarDoWhile(EstadoSemantico& estado);
+
+/**
+ * Valida que la condición de POper y PTipos es booleana
+ * y genera un gotoverdadero hacia el valor guardado en PSaltos
+ */
+void finalizarDoWhile(EstadoSemantico& estado);
+
+// --- [ESTATUTO: LOOP] ---
+/**
+ * Guarda CONT en PSaltos
+ */
+void iniciarLoop(EstadoSemantico& estado);
+
+/**
+ * Genera un goto hacia el valor almacenadao en PSaltos
+ */
+void finalizarLoop(EstadoSemantico& estado);
+
+// --- [ESTATUTO: BREAK] ---
+/**
+ * Genera un gotobreak pendiente
+ */
+int colocarBreak(EstadoSemantico& estado);
+
+/**
+ * Busca el último elemento de PSaltos en búsqueda de un gotobreak pendiente
+ * En caso de serlo, rellena el gotobreakpendiente
+ */
+void completarBreak(EstadoSemantico& estado);
+
 /** Genera un salto pendiente y lo registra en PSaltos. */
 int generarSalto(
     EstadoSemantico& estado,
@@ -541,6 +673,7 @@ void completarSalto(
 );
 
 } // namespace ControlFlujo
+
 
 /**
  * Módulo de INTERPRETACIÓN / EVALUACIÓN DE CUÁDRUPLOS.

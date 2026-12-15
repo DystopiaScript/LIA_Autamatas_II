@@ -1,0 +1,62 @@
+class ( DemoDimensionadas ) {
+    const PI : float = 3.14 ;
+    const LIMITE : int = 5 ;
+
+    def vector[5], contador, iteraciones, numero, suma, factorial : int ;
+    def matriz[2][3] : int ;
+    def cubo[5][3][3] : int ;
+    def radio, area : float ;
+    def activo : bool ;
+    def letra : char ;
+    def titulo : string ;
+
+    titulo = "=== DEMO COMPLETA LIA Y DIMENSIONADAS ===" ;
+    output ( titulo ) ;
+
+    radio = 2.5 ;
+    area = PI * radio * radio ;
+    letra = 'L' ;
+    activo = ( 10 > 5 ) && ! ( 3 == 4 ) ;
+    output ( "Area:" , area , "Letra:" , letra , "Activo:" , activo ) ;
+
+    input ( numero ) ;
+    if ( numero > 0 ) then {
+        output ( "Entrada positiva:" , numero ) ;
+    else
+        numero = 4 ;
+        output ( "Ajustado a:" , numero ) ;
+    }
+
+    contador = 0 ;
+    suma = 0 ;
+    while ( contador < LIMITE ) {
+        vector[contador] = ( contador + 1 ) * 10 ;
+        suma = suma + vector[contador] ;
+        contador = contador + 1 ;
+    }
+    output ( "Suma vector[0..4] (while):" , suma , "vector[2]:" , vector[2] ) ;
+
+    factorial = 1 ;
+    contador = 1 ;
+    do
+        factorial = factorial * contador ;
+        contador = contador + 1 ;
+    dowhile ( contador <= numero ) ;
+    matriz[0, 0] = factorial ;
+    matriz[1, 2] = matriz[0, 0] + vector[1] ;
+    output ( "Factorial matriz[0,0]:" , matriz[0, 0] , "matriz[1,2]:" , matriz[1, 2] ) ;
+
+    iteraciones = 0 ;
+    loop {
+        iteraciones = iteraciones + 1 ;
+        if ( iteraciones == 3 ) then {
+            break ;
+        }
+    }
+    output ( "Loop con break en iteraciones:" , iteraciones ) ;
+
+    cubo[3, 2, 2] = 40 ;
+    cubo[2, 1, 0] = 35 ;
+    cubo[3, 2, 1] = cubo[3, 2, 2] + cubo[2, 1, 0] ;
+    output ( "cubo[3,2,1]:" , cubo[3, 2, 1] , "Negativo:" , -iteraciones ) ;
+}
