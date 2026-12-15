@@ -868,12 +868,60 @@ void SemanticWindow::reconstruirColumnasPilas(bool modoNumerico) {
             return fmt(actual.back());
         }
         if (actual.size() < previo.size()) {
+            // Si el nuevo tope cambio respecto a lo que habia en esa posicion,
+            // hubo reduccion (pop + push de temporal resultado, ej. + o CARGAR_IND).
+            if (!actual.empty() && actual.back() != previo[actual.size() - 1]) {
+                return fmt(actual.back());
+            }
             if (previo.empty()) {
                 return modoNumerico ? "" : "pop";
             }
             return modoNumerico ? fmt(previo.back()) : ("pop (" + fmt(previo.back()) + ")");
         }
         return actual.empty() ? "" : fmt(actual.back());
+    };
+
+    auto describirCambioDim = [&, modoNumerico](const std::vector<int>& actual,
+                                                const std::vector<int>& previo) -> QString {
+        if (actual == previo) {
+            return "";
+        }
+        auto fmtElem = [&](int val, bool esNumeroDim) -> QString {
+            if (esNumeroDim) {
+                return modoNumerico ? QString::number(val) : ("dim " + QString::number(val));
+            }
+            return formatearOperando(val, m_resultado.estado, modoNumerico);
+        };
+
+        if (actual.size() > previo.size()) {
+            if (actual.size() - previo.size() == 2) {
+                const QString varTxt = fmtElem(actual[actual.size() - 2], false);
+                const QString dimTxt = fmtElem(actual[actual.size() - 1], true);
+                return varTxt + ", " + dimTxt;
+            }
+            const bool esDim = ((actual.size() - 1) % 2 == 1);
+            return fmtElem(actual.back(), esDim);
+        }
+        if (actual.size() < previo.size()) {
+            if (previo.size() - actual.size() == 2) {
+                const QString varTxt = fmtElem(previo[previo.size() - 2], false);
+                const QString dimTxt = fmtElem(previo[previo.size() - 1], true);
+                return modoNumerico
+                    ? (varTxt + ", " + dimTxt)
+                    : ("pop (" + varTxt + ", " + dimTxt + ")");
+            }
+            if (previo.empty()) {
+                return modoNumerico ? "" : "pop";
+            }
+            const bool esDim = ((previo.size() - 1) % 2 == 1);
+            const QString txt = fmtElem(previo.back(), esDim);
+            return modoNumerico ? txt : ("pop (" + txt + ")");
+        }
+        if (!actual.empty()) {
+            const bool esDim = ((actual.size() - 1) % 2 == 1);
+            return fmtElem(actual.back(), esDim);
+        }
+        return "";
     };
 
     int fila = 0;
@@ -894,10 +942,7 @@ void SemanticWindow::reconstruirColumnasPilas(bool modoNumerico) {
             paso.saltos, prevSaltos,
             [](int s) { return QString::number(s); }
         );
-        const QString cDim =describirCambio(
-            paso.dimensiones, prevDimensiones,
-            [](int s) {return QString::number(s);}
-        );
+        const QString cDim = describirCambioDim(paso.dimensiones, prevDimensiones);
 
         QString cAvails;
         if (paso.availNum != prevAvails) {

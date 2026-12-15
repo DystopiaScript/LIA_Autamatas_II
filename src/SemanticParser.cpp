@@ -1171,16 +1171,12 @@ void iniciarDimension(
     const Simbolo& simbolo = VerificacionSemantica::buscarSimbolo(estado, name);
     estado.nodoActual = simbolo.apuntador;
 
-    estado.POper.push(OP_NUM_PAREN_ABRE); 
-    GeneracionCodigo::registrarEstadoPilas(estado, "Marca de fondo falso");
-
+    estado.POper.push(OP_NUM_PAREN_ABRE);
     estado.PDim.push(cod);
-    GeneracionCodigo::registrarEstadoPilas(estado, "Guardar " + name);
-
     estado.PDim.push(estado.dim);
     GeneracionCodigo::registrarEstadoPilas(
         estado,
-        "Guardar " + std::to_string(estado.dim) 
+        "Iniciar dimensionado " + name + " (dim " + std::to_string(estado.dim) + ")"
     );
 }
 
